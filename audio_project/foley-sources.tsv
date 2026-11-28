@@ -169,6 +169,9 @@ skeleton_release_03.wav	game-foley/enemy_magic_03.wav | synthesis/rush
 skeleton_zone_warn_01.wav	game-foley/enemy_zone_warning_01.wav | synthesis/glass
 skeleton_zone_warn_02.wav	game-foley/enemy_zone_warning_02.wav | synthesis/glass
 skeleton_zone_warn_03.wav	game-foley/enemy_zone_warning_01.wav | synthesis/glass
+skeleton_zone_burst_01.wav	game-foley/hit_bone_01.wav | game-foley/skeleton_release_02.wav
+skeleton_zone_burst_02.wav	game-foley/hit_bone_02.wav | game-foley/skeleton_release_03.wav
+skeleton_zone_burst_03.wav	game-foley/hit_bone_03.wav | game-foley/skeleton_release_01.wav
 skeleton_bone_impact_01.wav	game-foley/hit_bone_01.wav | game-foley/arrow_impact_02.wav
 skeleton_bone_impact_02.wav	game-foley/hit_bone_02.wav | game-foley/arrow_impact_03.wav
 skeleton_bone_impact_03.wav	game-foley/hit_bone_03.wav | game-foley/arrow_impact_04.wav
@@ -196,6 +199,9 @@ ghost_manifest_03.wav	game-foley/enemy_ghost_03.wav | synthesis/swell
 ghost_strike_01.wav	game-foley/enemy_magic_01.wav | synthesis/rush
 ghost_strike_02.wav	game-foley/enemy_magic_02.wav | synthesis/rush
 ghost_strike_03.wav	game-foley/enemy_magic_03.wav | synthesis/rush
+elite_step_01.wav	game-foley/footstep_01.wav | game-foley/hit_bone_02.wav | game-foley/hit_metal_03.wav
+elite_step_02.wav	game-foley/footstep_02.wav | game-foley/hit_bone_03.wav | game-foley/hit_metal_04.wav
+elite_step_03.wav	game-foley/footstep_03.wav | game-foley/hit_bone_04.wav | game-foley/hit_metal_01.wav
 elite_entrance_01.wav	game-foley/hit_metal_01.wav | game-foley/room_chain_02.wav | synthesis/impact
 elite_entrance_02.wav	game-foley/hit_metal_02.wav | game-foley/room_chain_03.wav | synthesis/impact
 elite_entrance_03.wav	game-foley/hit_metal_03.wav | game-foley/room_chain_01.wav | synthesis/impact
@@ -244,6 +250,9 @@ lord_volley_03.wav	game-foley/enemy_magic_03.wav | game-foley/enemy_arrow_04.wav
 lord_seal_warn_01.wav	game-foley/enemy_zone_warning_01.wav | game-foley/pearl_form_02.wav | synthesis/glass
 lord_seal_warn_02.wav	game-foley/enemy_zone_warning_02.wav | game-foley/pearl_form_01.wav | synthesis/glass
 lord_seal_warn_03.wav	game-foley/enemy_zone_warning_01.wav | game-foley/pearl_form_02.wav | synthesis/glass
+lord_seal_burst_01.wav	game-foley/hit_metal_01.wav | game-foley/room_chain_02.wav | synthesis/impact
+lord_seal_burst_02.wav	game-foley/hit_metal_02.wav | game-foley/room_chain_03.wav | synthesis/impact
+lord_seal_burst_03.wav	game-foley/hit_metal_03.wav | game-foley/room_chain_01.wav | synthesis/impact
 lord_lanes_warn_01.wav	game-foley/trap_warn_01.wav | game-foley/trap_warn_02.wav | synthesis/swell
 lord_lanes_warn_02.wav	game-foley/trap_warn_02.wav | game-foley/trap_warn_03.wav | synthesis/swell
 lord_lanes_warn_03.wav	game-foley/trap_warn_03.wav | game-foley/trap_warn_01.wav | synthesis/swell

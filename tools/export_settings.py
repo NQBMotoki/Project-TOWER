@@ -7,6 +7,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import posixpath
 import re
 from pathlib import Path
@@ -16,6 +17,8 @@ from zipfile import BadZipFile, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SETTINGS_WORKBOOK = ROOT / "data/design/settings.xlsx"
+DEFAULT_LOCALIZATION_WORKBOOK = ROOT / "data/design/localization.xlsx"
 MAIN_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 DOCUMENT_RELS_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 SETTINGS_HEADER = ["分组", "实体 ID", "字段", "值", "单位"]
@@ -23,9 +26,9 @@ FLOOR_HEADER = ["层", "掩体数", "中心开阔", "提示 ID", "附注 ID", "�
 STACKABLE = {"MUSHROOM", "WATER", "POTION"}
 STARTERS = {"START_SWORD", "START_STAFF"}
 MANUSCRIPTS = {
-    "LORE_KIT", "LORE_ORDER", "LORE_F1", "LORE_F2", "LORE_PRAYER", "LORE_F3",
-    "LORE_F4", "LORE_RESEARCH", "LORE_F5", "LORE_CAMP", "LORE_ROSTER",
-    "LORE_RETREAT", "LORE_TRIAL", "LORE_LAST_REPORT",
+    "LORE_CAMP", "LORE_KIT", "LORE_ORDER",
+    "LORE_F1", "LORE_F2", "LORE_TEAM_REST", "LORE_F4",
+    "LORE_RESEARCH", "LORE_LAST_REPORT", "LORE_F5",
 }
 FLOOR_HEX = [(64, 360), (256, 64), (1024, 64), (1216, 360), (1024, 656), (256, 656)]
 ENEMY_BEHAVIORS = {
@@ -532,13 +535,39 @@ def build_outputs(settings: dict, floors: dict) -> dict[Path, str]:
     return files
 
 
+def resolve_workbook(explicit: Path | None, default_path: Path, env_var: str) -> tuple[Path, bool]:
+    """Resolve a workbook via CLI arg, env var, or the repository default path."""
+    if explicit is not None:
+        workbook = explicit.expanduser()
+        require(workbook.is_file(), str(workbook), "未找到工作簿文件")
+        return workbook, False
+
+    env_value = os.environ.get(env_var, "").strip()
+    if env_value:
+        workbook = Path(env_value).expanduser()
+        require(workbook.is_file(), f"{env_var}={env_value}", "环境变量指向的工作簿文件不存在")
+        return workbook, True
+
+    require(default_path.is_file(), str(default_path), f"默认工作簿不存在，请传入 .xlsx 路径或设置环境变量 {env_var}")
+    return default_path, False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workbook", type=Path, help="包含「参数」和「楼层」的数据工作簿（.xlsx）")
+    parser.add_argument(
+        "workbook",
+        nargs="?",
+        default=None,
+        type=Path,
+        help="包含「参数」和「楼层」的数据工作簿（.xlsx）；默认读取 data/design/settings.xlsx，也可用 TOWER_SETTINGS_WORKBOOK 覆盖",
+    )
     parser.add_argument("--check", action="store_true", help="核对当前游戏资源与表格一致")
     args = parser.parse_args()
     try:
-        with ZipFile(args.workbook) as archive:
+        workbook, from_env = resolve_workbook(args.workbook, DEFAULT_SETTINGS_WORKBOOK, "TOWER_SETTINGS_WORKBOOK")
+        if from_env:
+            print(f"使用工作簿: {workbook}")
+        with ZipFile(workbook) as archive:
             sheets = workbook_rows(archive, ("参数", "楼层"))
         texts = load_localization()
         settings, source = parse_settings(sheets["参数"])

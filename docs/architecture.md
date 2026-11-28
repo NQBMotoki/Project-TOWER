@@ -1,6 +1,6 @@
 # Project TOWER 技术架构
 
-开发候选 0.4.0-dev · 本轮改版基线 0.3.0（`a3955b6`） · Godot 4.7.2
+文稿对应版本 0.5.0 · Godot 4.7.2
 
 [主场景](../scenes/main.tscn)组装塔前、楼层、角色、掉落、机关、音效和界面。`Main.floors` 按 F1–F10 顺序安装。关卡数据与控制器负责流程，界面和素材响应玩法状态。
 
@@ -15,7 +15,7 @@
 
 ## 设定与可复现布局
 
-维护 [Excel 设定表](../data/design/Project-TOWER-设定表.xlsx)的「楼层」和「参数」两页。运行 [导出器](../tools/export_settings.py)生成 `data/edition_settings.gd` 与十份 `data/floors/` 资源。资源携带稳定实体 ID、机制 ID 和文本引用。图鉴的招式时长使用战斗同一参数。文本由 [game.csv](../localization/game.csv) 维护。
+维护 [Excel 设定表](../data/design/settings.xlsx)的「楼层」和「参数」两页。运行[导出器](../tools/export_settings.py)（默认读取该表）生成 `data/edition_settings.gd` 与十份 `data/floors/` 资源。资源携带稳定实体 ID、机制 ID 和文本引用。图鉴的招式时长使用战斗同一参数。文本由 [场景文本工作簿](../data/design/localization.xlsx) 导出至 [game.csv](../localization/game.csv) 维护。
 
 单局种子派生布局、敌人出生顺序、敌方掉落和场景道具。[floor_topology.gd](../data/floor_topology.gd) 给各层定义通道和掩体结构，种子改变局部掩体和布置。生成与恢复均校验掩体和关键点的可达性。敌人掉落在开波前按刷怪顺序预定，击杀顺序不改变分配。六边形地表、石墙和故事装饰通过绘制层接入。碰撞、陷阱触发域、地图状态与美术资源尺寸独立。
 
@@ -30,6 +30,6 @@
 | `user://tower_codex.cfg` | 跨局发现、敌人遭遇和已读记录。独立于当局资源，战斗回退后仍可查阅。 |
 | `user://settings.cfg` | 保留语言、画质、按键及三组音量。输入冲突时拒绝新设置，加载到互相冲突的绑定时使用默认键位。 |
 
-0.2.1 的五层存档与完全体不兼容。胜负结算清理完全体主档及备份。新局有可续档时要求确认覆盖。
+0.2.1 的五层存档与 0.3.0 及以上十层版本不兼容。胜负结算清理完全体主档及备份。新局有可续档时要求确认覆盖。
 
 验证命令与导出方式见 [README](../README.md#验证与导出)。

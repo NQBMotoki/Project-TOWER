@@ -49,8 +49,18 @@ func _change_settings(game: Node2D) -> void:
 	_check(ui.top_overlay() == options, "Main menu opens settings")
 	options.language_en.pressed.emit()
 	_check(ui.menu_settings.text == game.loc.translations.en_US.get_message("UI_SETTINGS"), "English refreshes the background menu")
+	_check(options.language_label.text == "Language" and options.language_zh.text == "Simplified Chinese"
+		and options.language_en.text == "English (US)", "English localizes language selector labels")
+	_check(options.language_zh.get_combined_minimum_size().x <= options.language_zh.size.x
+		and options.language_en.get_combined_minimum_size().x <= options.language_en.size.x,
+		"English language buttons fit within their widths")
 	options.language_zh.pressed.emit()
 	_check(ui.menu_settings.text == game.loc.translations.zh_CN.get_message("UI_SETTINGS"), "Chinese refreshes the background menu")
+	_check(options.language_label.text == "语言" and options.language_zh.text == "简体中文"
+		and options.language_en.text == "英语（美国）", "Chinese localizes language selector labels")
+	_check(options.language_zh.get_combined_minimum_size().x <= options.language_zh.size.x
+		and options.language_en.get_combined_minimum_size().x <= options.language_en.size.x,
+		"Chinese language buttons fit within their widths")
 
 	options.action_buttons.interact.pressed.emit()
 	await _send_input(_key(KEY_W))
@@ -88,7 +98,7 @@ func _verify_gameplay_and_reset(game: Node2D) -> void:
 	_check(game.loc.locale == "zh_CN" and not game.loc.high_quality and game.loc.effects_volume == 0.0, "Launch restores language, graphics and volume")
 	_check(game.loc.binding("interact") == "J" and InputMap.action_has_event("attack", _mouse(MOUSE_BUTTON_MIDDLE)), "Launch restores keyboard and mouse remaps")
 	ui.menu_start.pressed.emit()
-	game._process(3.0)
+	game._process(Controller.Cinematics.OPENING_TIME)
 	_check(game.state == Controller.State.GROUNDS, "Start transitions to tower grounds")
 	if game.state != Controller.State.GROUNDS:
 		return

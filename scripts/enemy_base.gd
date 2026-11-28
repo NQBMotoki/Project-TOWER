@@ -24,7 +24,7 @@ const TRAIL_COLORS := {
 const STEP_SOUNDS := {
 	"goblin": "goblin_step", "skeleton": "skeleton_step",
 	"archer": "archer_step", "ghost": "ghost_drift",
-	"elite": "skeleton_step",
+	"elite": "elite_step",
 }
 static var _unshaded: CanvasItemMaterial
 var kind := "slime"
@@ -441,9 +441,10 @@ func fire_fan(heading: Vector2, shots: int, spread: float, cue := "skeleton_rele
 		projectile_requested.emit(global_position, ray, damage)
 	sound_requested.emit(cue)
 
-func add_hazard(origin: Vector2, end: Vector2, radius: float, delay: float, duration: float, amount: float) -> void:
+func add_hazard(origin: Vector2, end: Vector2, radius: float, delay: float, duration: float,
+		amount: float, burst_cue := "enemy_zone_burst") -> void:
 	var hazard := EnemyHazard.new()
-	hazard.setup(player, end - origin, radius, delay, duration, amount)
+	hazard.setup(player, end - origin, radius, delay, duration, amount, burst_cue)
 	if hazard_sound.is_valid():
 		hazard.sound_requested.connect(hazard_sound)
 	get_parent().add_child(hazard)

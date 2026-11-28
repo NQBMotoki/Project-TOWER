@@ -61,6 +61,7 @@ func _run() -> void:
 	await _test_corruption_cards()
 	await _test_arrow_plate_and_pot()
 	await _test_recorded_audio()
+	await _test_narrative_ui()
 	if failures.is_empty():
 		await _test_full_run("zh_CN", true)
 		await _test_full_run("en_US", false)
@@ -93,6 +94,15 @@ func _test_localization() -> void:
 	second.set_language("zh_CN")
 	var chinese: Translation = second.translations.get("zh_CN")
 	check(chinese != null and second.locale == "zh_CN" and second.text("UI_MENU_START") == chinese.get_message("UI_MENU_START"), "Chinese selection takes effect")
+	for service in [first, second]:
+		for shot in range(1, 19):
+			var key := "OPENING_%02d" % shot
+			var subtitle: String = service.text(key)
+			check(not subtitle.is_empty() and subtitle != key, "%s resolves in %s" % [key, service.locale])
+		check(service.text("UI_OPENING_SKIP") == ("Skip" if service.locale == "en_US" else "跳过"),
+			"the opening Skip button resolves in " + service.locale)
+		check(service.text("UI_OPENING_NEXT", {"next": "Enter"}) == ("[Enter] Next" if service.locale == "en_US" else "[Enter] 下一幕"),
+			"the opening Next prompt substitutes its binding in " + service.locale)
 	first.queue_free()
 	second.queue_free()
 	await process_frame
@@ -172,6 +182,22 @@ func _test_cover() -> void:
 	var wall := Rect2(480, 250, 28, 120)
 	check(player.layout.restore([{"rect": wall, "kind": "wall"}], definition), "test cover leaves the arena connected")
 	check(player.layout.move_actor(player.position, Vector2(200, 0), 16.0).x < wall.position.x, "swept movement cannot cross cover")
+	var approaches := {"move_down": Vector2.DOWN, "move_up": Vector2.UP,
+		"move_right": Vector2.RIGHT, "move_left": Vector2.LEFT}
+	player.can_move = true
+	for action in approaches:
+		var direction: Vector2 = approaches[action]
+		var edge := wall.get_center() - direction * (wall.size.dot(direction.abs()) / 2.0)
+		player.position = edge - direction * 35.0
+		Input.action_press(action)
+		player._physics_process(0.4)
+		Input.action_release(action)
+		var gap: float = (edge - player.position).dot(direction)
+		check(is_equal_approx(gap, ArenaLayout.PLAYER_FOOT_RADIUS + ArenaLayout.MOTION_MARGIN),
+			"the player foot reaches the visible cover edge during " + action)
+	player.can_move = false
+	player.position = Vector2(463, 300)
+	player.aim = Vector2.RIGHT
 	var archer = ArcherScene.instantiate()
 	archer.setup("archer", player)
 	arena.add_child(archer)
@@ -283,6 +309,9 @@ func _test_floor_resources() -> void:
 	for id in GameData.BOOKS:
 		for suffix in ["TITLE", "BODY", "DESC"]:
 			_check_text_request("%s_%s" % [id, suffix], {})
+	check(GameData.reveals_lord_identity(["LORE_F1", "LORE_RESEARCH"]), "early and corrupted lore reveal lord identity")
+	check(GameData.reveals_lord_identity(["LORE_LAST_REPORT"]), "final investigation report reveals lord identity")
+	check(not GameData.reveals_lord_identity(["LORE_F1"]), "early lore alone does not reveal lord identity")
 	for id in GameData.ENEMIES:
 		var name_key := "ENEMY_%s_NAME" % id.to_upper()
 		var desc_key := "ENEMY_%s_DESC" % id.to_upper()
@@ -425,13 +454,18 @@ func _test_recorded_audio() -> void:
 		for i in stems.stream_count:
 			var clip := stems.get_sync_stream(i) as AudioStreamOggVorbis
 			check(clip != null and clip.loop and is_equal_approx(clip.get_length(), stems.get_length()), "aligned loop for %s part %d" % [key, i])
-	for key in ["sword", "footstep", "magic", "hit_bone", "hit_metal", "hit_flesh", "trap_warn"]:
+	for key in ["sword", "footstep", "magic", "hit_bone", "hit_metal", "hit_flesh", "trap_warn",
+			"elite_step", "skeleton_zone_burst", "lord_seal_burst"]:
 		var variants := sound._effect(key) as AudioStreamRandomizer
 		check(variants != null and variants.streams_count >= 3 and variants.playback_mode == AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS, "distinct consecutive takes for " + key)
 		var take := variants.get_stream(0) as AudioStreamWAV
 		check(take.mix_rate == 44100 and not take.stereo and take.format == AudioStreamWAV.FORMAT_16_BITS, "uncompressed spatial Foley for " + key)
 	for bus in [Sound.AMBIENCE_BUS, Sound.ROOM_BUS, Sound.PRIORITY_BUS]:
 		check(AudioServer.get_bus_send(AudioServer.get_bus_index(bus)) == Sound.EFFECTS_BUS, "effects slider includes " + bus)
+	for i in range(4):
+		sound.play_at("lord_seal_burst", Vector2(i * 50, 0))
+	var seals := sound._voices.filter(func(voice): return voice.get_meta("cue") == "lord_seal_burst")
+	check(seals.size() == 3, "overlapping Lord seals keep all three spatial bursts within their cue budget")
 	sound.queue_free()
 	await process_frame
 
@@ -467,6 +501,8 @@ func _finish_transition(game: Node) -> void:
 		game.ui.boon_chosen.emit(choice)
 		game.ui.boon_chosen.emit(choice)
 		check(game.inventory.boon_history.get(game.floor_number) == choice, "a destination grants exactly one corruption")
+		if game.floor_number == 2:
+			check(not game.ui.bark_panel.visible, "the first boon bark waits for the F2 transition to finish")
 		game._process(game.TRANSITION_TIME)
 	await process_frame
 
@@ -495,9 +531,62 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 	check(game.ui.menu.visible and not game.grounds.visible and not game.arena.visible, "title page is independent of the live world")
 	game.ui.start_pressed.emit()
 	check(game.state == RunController.State.OPENING and not game.grounds.visible, "start leads to tower-front transition before showing the grounds")
+	check(not game.features.visible and not game.actors.visible and not game.pickups.visible
+		and game.ui.opening_cutscene.is_visible_in_tree() and is_equal_approx(game.transition_remaining, 82.0),
+		"the 82-second opening starts with only the cutscene visible")
 	if checkpoints:
+		var cutscene: Control = game.ui.opening_cutscene
+		var frame: TextureRect = cutscene.get_node("FrameViewport/Current")
+		for static_time in [2.0, 6.5]:
+			cutscene.show_at(static_time, false)
+			check(frame.position == Vector2.ZERO and frame.size == cutscene.size,
+				"S01 and S02 remain static even with high quality motion enabled")
+		game._process(11.8)
+		await process_frame
+		await process_frame
+		var remaining: float = game._snapshot().transition
+		game.ui.close_requested.emit()
+		await process_frame
+		check(paused and is_equal_approx(game.transition_remaining, remaining), "pause freezes the opening clock")
+		check(game.sound.music_player.stream_paused, "pause freezes the opening score")
+		game.ui.close_requested.emit()
+		check(not paused and not game.sound.music_player.stream_paused, "resuming releases the opening clock and score")
 		game = await _restart_game(game, locale)
 		check(game.state == RunController.State.OPENING, "the opening transition resumes once")
+		check(is_equal_approx(game.transition_remaining, remaining) and not game.grounds.visible
+			and game.ui.opening_cutscene.get_node("Subtitle").text == game.loc.text("OPENING_03"),
+			"resuming restores data.transition and the current localized shot")
+		cutscene = game.ui.opening_cutscene
+		frame = cutscene.get_node("FrameViewport/Current")
+		for shot_pair in [[12.2, "03"], [17.8, "04"], [61.3, "14"]]:
+			cutscene.show_at(shot_pair[0] - 0.001, true)
+			check(frame.texture.resource_path.ends_with("opening_%sa.png" % shot_pair[1])
+				and frame.position == Vector2.ZERO and frame.size == cutscene.size,
+				"the first keyframe uses static framing in reduced motion for shot " + shot_pair[1])
+			cutscene.show_at(shot_pair[0], true)
+			check(frame.texture.resource_path.ends_with("opening_%sb.png" % shot_pair[1]),
+				"the second keyframe appears on schedule for shot " + shot_pair[1])
+		game.ui.cinematic_advance_requested.emit()
+		check(is_equal_approx(game.transition_duration - game.transition_remaining, 15.2)
+			and cutscene.get_node("Subtitle").text == game.loc.text("OPENING_04"), "advance lands at the next shot start from inside a dual-frame shot")
+		var next := InputEventAction.new()
+		next.action = &"next"
+		next.pressed = true
+		game.ui._input(next)
+		check(is_equal_approx(game.transition_duration - game.transition_remaining, 20.6),
+			"the Next action advances again from an exact shot boundary")
+		for cue: Dictionary in cutscene.cues_between(-1.0, 82.0):
+			if cue.mode == "sfx":
+				check(game.sound._cue_paths.has(cue.kind), "the opening cue has recorded foley: " + cue.kind)
+		check(cutscene.cues_between(12.1, 12.2).size() == 1 and cutscene.cues_between(12.2, 12.3).is_empty(),
+			"the keyframe audio cue plays once as its time is crossed")
+		game._process(game.transition_remaining - 0.7)
+		check(game.state == RunController.State.OPENING and game.grounds.visible and not game.player.can_move
+			and is_equal_approx(cutscene.modulate.a, 0.5), "the final shot dissolves over the live camp before unlocking movement")
+	else:
+		game.ui.cinematic_skipped.emit()
+		check(game.state == RunController.State.GROUNDS and game.player.can_move and not game.ui.opening_cutscene.visible,
+			"skipping the opening immediately returns camp control")
 	await _finish_transition(game)
 	check(game.state == RunController.State.GROUNDS, "opening leads to free control at the tower front")
 	check(game.camera.zoom.is_equal_approx(Vector2(1.35, 1.35)), "camera shows 20 percent more world on each axis")
@@ -513,6 +602,8 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			"resuming the knight scene restores the gesture and input lock")
 		game._process(RunController.Ghost.DURATION + 0.02)
 		check(game.ghost_seen and not is_instance_valid(game.ghost), "ghost ends with a persistent weapon hint")
+		_check_bark(game, "BARK_GHOST_GUIDE")
+		check(game.player.can_move and game.player.can_attack, "ghost bark leaves the player in control")
 	var first_weapon := "START_SWORD" if checkpoints else "START_STAFF"
 	check(_collect_at(game, first_weapon) and game.inventory.current_weapon() == first_weapon, "one picked-up weapon activates immediately")
 	check(_collect_at(game, "LORE_KIT") and game.ui.top_overlay() == null, "manuscript pickup does not pause or open text")
@@ -524,6 +615,7 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 	game.player.position = game.entrance.position
 	game._interact()
 	check(game.state == RunController.State.TRANSITION and game.floor_number == 1, "equipping either starter permits entry")
+	check(not game.ui.bark_panel.visible, "entering a floor transition clears the previous bark")
 	check(not is_instance_valid(game.ghost) and game.ghost_seen == checkpoints, "having a weapon skips the ghost when the player goes straight to the gate")
 	var starting_seed: int = game.seed
 	if checkpoints:
@@ -533,11 +625,50 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 		game = await _restart_game(game, locale)
 		check(game.state == RunController.State.TRANSITION and game.seed == starting_seed, "F1 entry resumes with the same seed")
 	for floor_number in range(1, 11):
+		if floor_number in [1, 10]:
+			var map_edge: float = game.ui.transition_reveal.map_right_edge()
+			var visible: Rect2 = game.ui.transition.get_viewport_rect()
+			for label: Label in [game.ui.transition_chapter, game.ui.transition_floor,
+					game.ui.transition_tip, game.ui.transition_note]:
+				check(label.position.x >= map_edge + 40.0 and visible.encloses(label.get_rect()),
+					"F%d cutaway text fits to the right of the illustration" % floor_number)
 		await _finish_transition(game)
+		if floor_number == 5:
+			check(game.state == RunController.State.DIALOGUE and game.floor_manager.enemies.is_empty(), "the F5 echo dialogue precedes combat")
+			check(game.ui.speaker_keys == ["UI_DIALOGUE_ECHO", "UI_DIALOGUE_ECHO"], "F5 dialogue uses the summit echo speaker")
+			check(not is_instance_valid(game.lord_preview) and (not checkpoints or "lord" not in game.codex.enemies),
+				"F5 dialogue does not spawn or reveal the lord")
+			game.ui._advance_dialogue()
+			if checkpoints:
+				game = await _restart_game(game, locale)
+				check(game.state == RunController.State.DIALOGUE and game.floor_number == 5 and game.ui.dialogue_line == 1,
+					"unfinished F5 dialogue resumes on the same line")
+			while game.state == RunController.State.DIALOGUE:
+				game.ui._advance_dialogue()
+			if checkpoints:
+				game = await _restart_game(game, locale)
+				check(game.state == RunController.State.COMBAT and game.floor_number == 5 and not game.lord_introduced,
+					"completed F5 dialogue enters combat without replaying or setting lord_introduced")
 		if floor_number == 10:
 			check(game.state == RunController.State.DIALOGUE and game.floor_manager.enemies.is_empty(), "the F10 opening dialogue precedes combat")
 			check(game.features.get_node_or_null("SummitCrystal") != null, "the summit crystal exists before combat")
 			check(is_instance_valid(game.lord_preview) and game.lord_preview.position == ArenaLayout.LORD_INTRO_POSITION, "lord is visible at the protected dialogue position")
+			var left: InputEvent = InputMap.action_get_events("move_left")[0].duplicate()
+			left.pressed = true
+			var first_pose: Tween = game._lord_animation
+			game.ui._input(left)
+			check(game.ui.dialogue_line == 0 and game._lord_animation == first_pose,
+				"left at the first line does not restart the summit pose")
+			var intro_pan: Tween = game._lord_intro_pan
+			game.ui._advance_dialogue()
+			game.ui._input(left)
+			check(game.ui.dialogue_line == 0 and game._lord_intro_pan == intro_pan,
+				"replaying the first line keeps the same summit pan")
+			if intro_pan != null:
+				intro_pan.custom_step(0.75)
+			game.ui._advance_dialogue()
+			game.ui._input(left)
+			check(game.camera.offset.is_zero_approx(), "left on F10 cannot jump the settled camera back to the intro offset")
 			game.ui._advance_dialogue()
 			if checkpoints:
 				game = await _restart_game(game, locale)
@@ -548,6 +679,11 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 				game = await _restart_game(game, locale)
 				check(game.state == RunController.State.COMBAT and game.lord_introduced, "completed dialogue does not replay on combat resume")
 		check(game.floor_number == floor_number and game.state == RunController.State.COMBAT, "transitions enter the expected floor exactly once")
+		if floor_number in [2, 3]:
+			_check_bark(game, "BARK_CORRUPTION_FIRST" if floor_number == 2 else "BARK_GROUNDS_ENTER")
+			game.ui.clear_bark()
+			game._enter_combat()
+			check(not game.ui.bark_panel.visible, "re-entering combat does not repeat the F%d entry bark" % floor_number)
 		if floor_number == 5:
 			check(game.current_floor.waves.size() == 1, "F5 has one miniboss encounter")
 			if checkpoints:
@@ -573,8 +709,33 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 					"boss phase transition hides and disarms the previous phase shots immediately")
 				check(not shots[1].consumed and not shots[2].consumed,
 					"boss phase transition leaves player shots and trap arrows active")
+				_check_bark(game, "BARK_F5_PHASE2")
+				game.ui.clear_bark()
+				game.floor_manager.boss_phase_changed.emit("elite", 2)
+				check(not game.ui.bark_panel.visible, "the elite phase bark does not repeat within a run")
 			if floor_number == 10:
 				check(game.floor_manager.enemies[0].position == ArenaLayout.LORD_INTRO_POSITION, "boss enters combat at its dialogue position")
+				var before_left: Vector2 = game.player.position
+				var combat_zoom: Vector2 = game.camera.zoom
+				Input.action_press("move_left")
+				game.player._physics_process(0.08)
+				Input.action_release("move_left")
+				check(game.player.position.x < before_left.x and is_equal_approx(game.player.position.y, before_left.y)
+					and game.camera.offset.is_zero_approx() and game.camera.zoom.is_equal_approx(combat_zoom),
+					"F10 combat left input uses the ordinary horizontal follow camera")
+				game.player.position = before_left
+				var lord: Node2D = game.floor_manager.boss()
+				lord.set_spawn_delay(0.0)
+				lord.take_damage(lord.max_hp * 0.31)
+				_check_bark(game, "BARK_F10_PHASE2")
+				lord._behavior(lord.stage_shift_total)
+				lord.take_damage(lord.max_hp * 0.35)
+				_check_bark(game, "BARK_F10_PHASE3")
+				game.floor_manager.boss_phase_changed.emit("lord", 2)
+				_check_bark(game, "BARK_F10_PHASE3")
+				game.ui.clear_bark()
+				game.floor_manager.boss_phase_changed.emit("lord", 3)
+				check(not game.ui.bark_panel.visible, "the lord's final phase bark does not repeat within a run")
 			if checkpoints and floor_number == 2 and wave_idx == 0:
 				var live_position: Vector2 = game.player.position
 				var world_state: Dictionary = game.features.snapshot()
@@ -596,6 +757,7 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			await _defeat_wave(game)
 		if floor_number == 10:
 			check(game.state == RunController.State.AFTERMATH and not game.player.can_move, "defeating the lord starts its last bubbles")
+			check(not game.ui.bark_panel.visible, "the aftermath clears boss barks")
 			check(game.ui.speaker_keys == ["ENEMY_LORD_NAME", "ENEMY_LORD_NAME", "ENEMY_LORD_NAME"], "the protagonist is silent after the fight")
 			game.ui._advance_dialogue()
 			if checkpoints:
@@ -637,8 +799,18 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 		check(game.state == RunController.State.SAFE and game.player.can_move, "clear unlocks exploration before any transition")
 		check(game.pearl_available, "one bead forms after clearing a nonfinal floor")
 		if checkpoints and floor_number == 1:
+			var altar: Node2D = game.features.get_node("BloodBeadAltar")
+			var bead: Sprite2D = altar._bead
+			var bead_bottom: float = bead.position.y - altar.STONE_RECT.position.y + altar.BEAD_SIZE.y / 2.0
+			check(bead.visible and bead_bottom <= 28.0 and altar._light.position.distance_to(bead.position) <= 3.0,
+				"the blood bead and its light sit within the playable altar's painted basin")
+			var first_cover: Rect2 = game.player.layout.obstacles[0].rect
+			var foot := Vector2(first_cover.get_center().x, first_cover.position.y - ArenaLayout.PLAYER_FOOT_RADIUS - 0.2)
+			game.player.position = foot
+			check(game._save_run(), "can save beside the north face of cover")
 			game = await _restart_game(game, locale)
 			check(game.pearl_available and game.inventory.blood_beads == 0, "unclaimed altar resumes")
+			check(game.player.position.is_equal_approx(foot), "saved foot contact restores beside the visible cover edge")
 			check(_collect_at(game, "MUSHROOM") and _collect_at(game, "WATER"), "clear rewards give materials")
 		if floor_number != 3:
 			var before: int = game.inventory.blood_beads
@@ -651,12 +823,36 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			check(not game.pearl_available and game.inventory.blood_beads == 1, "claimed but unspent bead resumes")
 			var material_counts: Dictionary = game.inventory.stacks.duplicate()
 			game.ui.show_inventory(game.inventory, game.player, game.codex)
+			game.ui.bag.tab_buttons[1].pressed.emit()
+			game.ui.bag.selected = "max_hp"
+			game.ui.bag.refresh()
+			var previous_quality: bool = game.loc.high_quality
+			game.loc.set_quality(false)
 			game.ui.inventory_requested.emit("enhance", "max_hp")
 			game.ui.inventory_requested.emit("enhance", "max_hp")
 			check(game.inventory.corruption.max_hp == 1 and game.ui.magic_feedback_active(),
 				"successful bead purchase plays one enhancement sequence")
+			_check_bark(game, "BARK_TAINT_FIRST")
+			check(game.ui.bark_panel.get_parent().get_index() > game.ui.bag.get_index(),
+				"the enhancement bark draws above the open inventory")
+			check(not game.ui.bark_panel.get_rect().intersects(game.ui.bag.back.get_rect())
+				and not game.ui.bark_panel.get_rect().intersects(game.ui.bag.action.get_rect()),
+				"the enhancement bark leaves inventory controls visible")
+			var ink: Node2D = game.ui._magic_layer.get_child(0)
+			var caption: Label = game.ui._magic_layer.get_child(1)
+			check(ink.reduced_motion and ink.destination == game.ui.bag.picture.get_rect().get_center(),
+				"reduced-motion enhancement stays anchored on the selected attribute")
+			game.ui._magic_tween.custom_step(0.1)
+			var stat: String = game.ui.bag._stat_name("max_hp")
+			check(caption.text == game.loc.text("UI_MAGIC_LEVEL_CUE", {"stat": stat, "level": 0}),
+				"reduced-motion enhancement briefly shows the previous rank")
+			game.ui._magic_tween.custom_step(0.24)
+			check(caption.text == game.loc.text("UI_MAGIC_LEVEL_CUE", {"stat": stat, "level": 1}),
+				"the new rank appears after the reduced-motion fade")
 			game.ui.inventory_requested.emit("craft", "")
 			game.ui.pop_overlay()
+			check(not game.ui.magic_feedback_active(), "closing the book skips the visual after committing the upgrade")
+			game.loc.set_quality(previous_quality)
 			game = await _restart_game(game, locale)
 			check(game.player.max_hp == 110.0 and game.inventory.blood_beads == 0, "spent bead, upgrade and health cap restore")
 			var potions: int = material_counts.get("POTION", 0) + 1
@@ -703,9 +899,15 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			check(not RunSave.prepare_resume(old_checkpoint, game.floors).is_empty(),
 				"saved offers from the first 0.4.0-dev build keep their exact cards")
 			game.ui.boon_chosen.emit(offer[0])
+			game._process(0.14)
+			check(game.ui.story_effects.chosen_card == game.ui.boon_card_bounds(0)
+				and game.ui.story_effects.confirmation_time > 0.0,
+				"the confirmed corruption folds from its original visible card")
 			game = await _restart_game(game, locale)
 			check(game.inventory.boon_history.get(2) == offer[0] and not game.ui.boon_panel.visible,
 				"the selected corruption survives a restart before entering F2")
+			check(game.ui.story_effects.chosen_card == game.ui.boon_card_bounds(0),
+				"resuming the committed stair replays the same card confirmation")
 	await _finish_transition(game)
 	check(game.inventory.boon_history.size() == 9, "exactly nine stair choices in a complete run")
 	check(game.state == RunController.State.VICTORY and game.ui.result.visible, "only the ending transition completes victory")
@@ -715,6 +917,100 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 	game.ui.codex_pressed.emit()
 	game.ui.inventory_requested.emit("read", "LORE_KIT")
 	check(game.ui.top_overlay() == game.ui.lore, "main menu allows cross-run rereading")
+	game.free()
+	paused = false
+	await process_frame
+
+func _check_bark(game: Node, key: String) -> void:
+	check(game.ui.bark_panel.visible and game.ui.bark_key == key and game.ui.bark_label.text == game.loc.text(key),
+		"the bark displays the current translation of " + key)
+
+func _test_narrative_ui() -> void:
+	var game := _new_game("en_US")
+	game.start_run()
+	await _finish_transition(game)
+	var ui: CanvasLayer = game.ui
+	ui.show_bark("BARK_GHOST_GUIDE")
+	_check_bark(game, "BARK_GHOST_GUIDE")
+	check(ui.bark_panel.get_parent().name == &"Status" and ui.bark_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and ui.bark_label.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the independent status bark ignores mouse input")
+	check(not ui.bark_panel.get_rect().intersects(ui.near_label.get_rect())
+		and not ui.bark_panel.get_rect().intersects(ui.boss_panel.get_rect()), "the combat bark leaves HUD prompts clear")
+	var english: String = ui.bark_label.text
+	game.loc.set_language("zh_CN")
+	_check_bark(game, "BARK_GHOST_GUIDE")
+	check(ui.bark_label.text != english, "visible barks update immediately when the language switches")
+	ui.show_bark("BARK_F10_PHASE3", {}, 0.25)
+	_check_bark(game, "BARK_F10_PHASE3")
+	ui._process(0.25)
+	check(not ui.bark_panel.visible and ui.bark_key.is_empty(), "the latest bark replaces the old one and expires on its own timer")
+	game._trigger_bark_once("BARK_GROUNDS_ENTER")
+	ui.clear_bark()
+	game._trigger_bark_once("BARK_GROUNDS_ENTER")
+	check(not ui.bark_panel.visible and ui.bark_key.is_empty(), "clearing a bark does not rearm its run trigger")
+	game.start_run()
+	await _finish_transition(game)
+	game._trigger_bark_once("BARK_GROUNDS_ENTER")
+	_check_bark(game, "BARK_GROUNDS_ENTER")
+	ui.clear_bark()
+
+	ui.show_inventory(game.inventory, game.player, game.codex)
+	ui.bag.tab_buttons[1].pressed.emit()
+	game.inventory.absorb_blood_bead()
+	game.inventory.absorb_blood_bead()
+	ui.inventory_requested.emit("enhance", "max_hp")
+	_check_bark(game, "BARK_TAINT_FIRST")
+	ui.clear_bark()
+	ui.skip_magic_feedback()
+	ui.inventory_requested.emit("enhance", "max_hp")
+	check(game.inventory.spent_beads() == 2 and not ui.bark_panel.visible, "a second successful enhancement does not repeat the bark")
+	ui.pop_overlay()
+
+	game.codex.enemies.assign(["slime", "skeleton", "archer", "elite", "lord"])
+	game.ui.show_inventory(game.inventory, game.player, game.codex)
+	var bag: Control = ui.bag
+	bag.tab_buttons[3].pressed.emit()
+	bag.family_buttons[3].pressed.emit()
+	for locale in LOCALES:
+		game.loc.set_language(locale)
+		for id in ["slime", "skeleton", "archer", "elite", "lord"]:
+			game.inventory.read.clear()
+			game.codex.read.clear()
+			bag.selected = id
+			bag.refresh()
+			var note: String = game.loc.text("ENEMY_%s_NOTE" % id.to_upper())
+			if id == "lord":
+				check(note not in bag.detail.text and game.loc.text("ENEMY_LORD_IDENTITY") not in bag.detail.text,
+					"the unread lord biography keeps the spoiler hidden")
+				game.inventory.read.assign(["LORE_ORDER"])
+				game.codex.read.assign(["LORE_F4"])
+				bag.refresh()
+				check(bag.detail.text.ends_with(game.loc.text("ENEMY_LORD_IDENTITY") + "\n\n" + note),
+					"combined reads reveal the lord's identity followed by the note")
+			else:
+				check(bag.detail.text.ends_with("\n\n" + note), "%s appends its localized note" % id)
+	ui.pop_overlay()
+
+	var result_cases := [
+		[false, 1, false, "UI_DEFEAT_SUB"], [false, 4, false, "UI_DEFEAT_SUB"],
+		[false, 5, false, "UI_DEFEAT_SUB_02"], [false, 7, false, "UI_DEFEAT_SUB_02"],
+		[false, 8, false, "UI_DEFEAT_SUB_03"], [false, 10, false, "UI_DEFEAT_SUB_03"],
+		[true, 10, false, "UI_VICTORY_SUB"], [true, 10, true, "UI_VICTORY_SUB_TRUE"],
+	]
+	for entry in result_cases:
+		game.start_run()
+		game.floor_number = entry[1]
+		game.codex.read.clear()
+		if entry[2]:
+			game.codex.read.assign(["LORE_F4"])
+			game.inventory.read.assign(["LORE_ORDER"])
+		ui.show_bark("BARK_GHOST_GUIDE")
+		game.end_run(entry[0])
+		check(not ui.bark_panel.visible and ui.result.visible, "results replace active barks")
+		for locale in LOCALES:
+			game.loc.set_language(locale)
+			check(ui.result_subtitle_key == entry[3] and ui.result_subtitle.text == game.loc.text(entry[3]),
+				"result subtitle follows the run and current language: " + entry[3])
 	game.free()
 	paused = false
 	await process_frame

@@ -1,6 +1,7 @@
 extends Node2D
 
 const Cinematics = preload("res://scripts/run_cinematics.gd")
+const OpeningCutscene = preload("res://scripts/opening_cutscene.gd")
 const FloorFeatures = preload("res://scripts/floor_features.gd")
 const GameData = preload("res://data/game_data.gd")
 const ActorMotion = preload("res://scripts/actor_motion.gd")
@@ -66,6 +67,7 @@ var gate_armed := false
 var lord_introduced := false
 var ghost: Node2D
 var ghost_seen := false
+var shown_barks: Dictionary = {}
 var lord_preview: Sprite2D
 var seed := 0
 var layouts: Array[ArenaLayout] = []
@@ -82,6 +84,7 @@ var _stair_offer: Array[String] = []
 var _defeated_lord_position := ArenaLayout.LORD_INTRO_POSITION
 var _crystal_touch_origin := Vector2.ZERO
 var _lord_animation: Tween
+var _lord_intro_pan: Tween
 var _aftermath_camera_zoom := Vector2.ONE
 
 func _ready() -> void:
@@ -108,8 +111,9 @@ func _ready() -> void:
 	ui.dialogue_progressed.connect(_on_dialogue_progress)
 	ui.boon_chosen.connect(_choose_boon)
 	ui.cinematic_skipped.connect(func():
-		if state == State.ENDING:
+		if state in [State.OPENING, State.ENDING]:
 			_finish_transition())
+	ui.cinematic_advance_requested.connect(_advance_opening)
 	ui.inventory_requested.connect(_on_inventory_requested)
 	ui.sound_preview_requested.connect(func(): sound.play("pickup", true))
 	ui.ui_sound_requested.connect(func(kind: String): sound.play(kind, true))
@@ -173,12 +177,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _sync_pause() -> void:
 	get_tree().paused = state in RUN_STATES and ui.top_overlay() != null
-	sound.set_paused(get_tree().paused)
-	if _lord_animation != null and _lord_animation.is_valid():
-		if ui.top_overlay() == ui.dialogue:
-			_lord_animation.play()
-		else:
-			_lord_animation.pause()
+	sound.set_paused(get_tree().paused, state == State.OPENING)
+	for animation: Tween in [_lord_animation, _lord_intro_pan]:
+		if animation != null and animation.is_valid():
+			if ui.top_overlay() == ui.dialogue:
+				animation.play()
+			else:
+				animation.pause()
 
 func _close_or_pause() -> void:
 	var top: Control = ui.top_overlay()
@@ -386,7 +391,7 @@ func _update_ghost_reaction() -> void:
 	var away := entrance.position.direction_to(_ghost_origin)
 	if away.is_zero_approx():
 		away = Vector2.DOWN
-	player.position = player.layout.move_actor(_ghost_origin, away * (17.0 * reaction), ArenaLayout.PLAYER_RADIUS)
+	player.position = player.layout.move_actor(_ghost_origin, away * (17.0 * reaction), ArenaLayout.PLAYER_FOOT_RADIUS)
 	var look_at: Vector2 = ghost.look_target()
 	player.set_cinematic_pose(player.position.direction_to(look_at), Vector2.ZERO,
 		smoothstep(0.0, 1.12, ghost.elapsed) if ghost.elapsed < 1.12 else -1.0)
@@ -399,6 +404,7 @@ func _finish_ghost() -> void:
 	player.can_move = true
 	player.can_attack = true
 	_guide_weapons()
+	_trigger_bark_once("BARK_GHOST_GUIDE")
 	_save_run()
 
 func _guide_weapons() -> void:
@@ -448,6 +454,7 @@ func _choose_boon(id: String) -> void:
 	ui.hide_boons()
 
 func _enter_transition(phase: State, remaining := -1.0) -> void:
+	ui.clear_bark()
 	state = phase
 	player.can_move = false
 	player.can_attack = false
@@ -463,8 +470,12 @@ func _enter_transition(phase: State, remaining := -1.0) -> void:
 			features.hide()
 			actors.hide()
 			pickups.hide()
-			sound.set_music("grounds")
-			ui.show_special_transition("TRANSITION_GROUNDS_TITLE", "TRANSITION_GROUNDS_TIP")
+			ui.show_opening_story()
+			var score := "grounds"
+			for cue: Dictionary in ui.opening_cues_between(-1.0, transition_duration - transition_remaining):
+				if cue.mode == "music":
+					score = cue.kind
+			sound.set_music(score)
 		State.ENDING:
 			features.disarm_traps()
 			_clear_projectiles()
@@ -481,8 +492,34 @@ func _enter_transition(phase: State, remaining := -1.0) -> void:
 				current_floor.entry_note_key, show_map, _climb_active)
 	_update_transition()
 
+func _advance_opening() -> void:
+	if state != State.OPENING or ui.top_overlay() != null:
+		return
+	var current := transition_duration - transition_remaining
+	transition_remaining = transition_duration - ui.opening_next_time(current)
+	if transition_remaining <= 0.0:
+		_finish_transition()
+	else:
+		_update_transition(current)
+
 func _update_transition(previous := -1.0) -> void:
 	var time := transition_duration - transition_remaining
+	if state == State.OPENING:
+		ui.set_opening_progress(time, not loc.high_quality)
+		if previous >= 0.0:
+			for cue: Dictionary in ui.opening_cues_between(previous, time):
+				if cue.mode == "music":
+					sound.set_music(cue.kind)
+				else:
+					sound.play(cue.kind, true, true)
+		sound.set_quiet(time >= OpeningCutscene.IMPACT_TIME
+			and time < OpeningCutscene.IMPACT_TIME + OpeningCutscene.IMPACT_SCORE_REST)
+		if time >= OpeningCutscene.GROUNDS_REVEAL_TIME and not grounds.visible:
+			grounds.show()
+			features.show()
+			actors.show()
+			pickups.show()
+		return
 	if state == State.ENDING:
 		_update_ending(time, previous)
 		return
@@ -503,7 +540,9 @@ func _update_transition(previous := -1.0) -> void:
 		player.set_cinematic_pose(Vector2.UP, Vector2.UP * 95.0 if walking else Vector2.ZERO, startled)
 		if charged:
 			var chest := player.get_global_transform_with_canvas() * Vector2(0, -29)
-			ui.story_effects.show_stairs(time, chest, floor_number == 2, not loc.high_quality)
+			var chosen: String = inventory.boon_history.get(floor_number, "")
+			ui.story_effects.show_stairs(time, chest, floor_number == 2, not loc.high_quality,
+				ui.boon_card_bounds(_stair_offer.find(chosen)), maxf(0.0, time - choice))
 			var charge_time := 0.70 if floor_number == 2 else 0.09
 			if previous >= 0.0 and previous < charge_time and time >= charge_time:
 				sound.play_at("corruption_enter", player.global_position)
@@ -521,7 +560,7 @@ func _update_ending(time: float, previous: float) -> void:
 		approach = Vector2.DOWN
 	var touching_distance := minf(21.0, _crystal_touch_origin.distance_to(ArenaLayout.EXIT_POSITION))
 	var contact := ArenaLayout.EXIT_POSITION + approach * touching_distance
-	if player.layout.is_walkable(contact, ArenaLayout.PLAYER_RADIUS):
+	if player.layout.is_walkable(contact, ArenaLayout.PLAYER_FOOT_RADIUS):
 		player.position = _crystal_touch_origin.lerp(contact, smoothstep(0.0, 0.27, time))
 	var look := player.position.direction_to(ArenaLayout.EXIT_POSITION)
 	player.set_cinematic_pose(look if not look.is_zero_approx() else Vector2.UP, Vector2.ZERO,
@@ -545,13 +584,15 @@ func _update_ending(time: float, previous: float) -> void:
 func _finish_transition() -> void:
 	match state:
 		State.OPENING:
+			sound.set_quiet(false)
 			_enter_grounds()
 			_save_run()
 		State.TRANSITION:
 			_stair_offer.clear()
 			if ui.status_key == "UI_STAIR_FORFEIT":
 				ui.notify("")
-			if floor_number == floors.size() and not lord_introduced:
+			var intro_lines := Cinematics.intro_dialogue(floor_number, floors.size())
+			if not intro_lines.is_empty() and (floor_number < floors.size() or not lord_introduced):
 				_enter_dialogue()
 			else:
 				_enter_combat()
@@ -579,25 +620,35 @@ func _setup_world(view_floor := -1) -> void:
 	arena.queue_redraw()
 
 func _enter_dialogue(start_line := 0, aftermath := false) -> void:
+	ui.clear_bark()
 	state = State.AFTERMATH if aftermath else State.DIALOGUE
 	player.can_move = false
 	player.can_attack = false
 	features.enabled = false
 	sound.set_floor_music(floor_number)
 	sound.set_combat(false)
-	_crystal_state("dormant")
-	_check_codex(codex.discover_enemy("lord"))
-	_spawn_lord_preview(aftermath)
-	if aftermath:
-		_frame_aftermath()
+	var is_top := floor_number == floors.size()
+	if is_top:
+		_crystal_state("dormant")
+		_check_codex(codex.discover_enemy("lord"))
+		_spawn_lord_preview(aftermath)
+		if aftermath:
+			_frame_aftermath()
+	else:
+		player.set_cinematic_pose(Vector2.UP, Vector2.ZERO)
 	ui.show_hud()
-	ui.anchor_dialogue(lord_preview)
-	var lines := Cinematics.LORD_DEFEATED if aftermath else Cinematics.LORD_DIALOGUE
+	ui.anchor_dialogue(lord_preview if is_top else player)
+	var lines := Cinematics.LORD_DEFEATED if aftermath else Cinematics.intro_dialogue(floor_number, floors.size())
 	var speakers: Array[String] = []
 	speakers.resize(lines.size())
-	speakers.fill("ENEMY_LORD_NAME")
+	speakers.fill(Cinematics.dialogue_speaker(floor_number, floors.size()))
 	ui.show_dialogue(lines, speakers, start_line)
-	_update_lord_pose(start_line)
+	if is_top:
+		_update_lord_pose(start_line)
+		if not aftermath and start_line == 0 and loc.high_quality:
+			camera.offset = Vector2(0, -125)
+			_lord_intro_pan = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			_lord_intro_pan.tween_property(camera, "offset", Vector2.ZERO, 0.72).set_trans(Tween.TRANS_SINE)
 
 func _frame_aftermath() -> void:
 	var player_at: Vector2 = player.global_position
@@ -668,13 +719,16 @@ func _update_lord_pose(line: int) -> void:
 	animate.call(0.0)
 	_lord_animation = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	_lord_animation.tween_method(animate, 0.0, 1.0, 0.7 if state == State.AFTERMATH else 0.48)
-	if state == State.DIALOGUE and line == 0 and loc.high_quality:
-		camera.offset = Vector2(0, -125)
-		_lord_animation.parallel().tween_property(camera, "offset", Vector2.ZERO, 0.72).set_trans(Tween.TRANS_SINE)
+
+func _stop_lord_intro_pan() -> void:
+	if _lord_intro_pan != null:
+		_lord_intro_pan.kill()
+		_lord_intro_pan = null
 
 func _finish_lord_dialogue() -> void:
 	if _lord_animation != null:
 		_lord_animation.kill()
+	_stop_lord_intro_pan()
 	camera.offset = Vector2.ZERO
 	player.clear_cinematic_pose()
 	if state == State.AFTERMATH:
@@ -688,7 +742,8 @@ func _finish_lord_dialogue() -> void:
 	if state != State.DIALOGUE:
 		return
 	_remove_lord_preview()
-	lord_introduced = true
+	if floor_number == floors.size():
+		lord_introduced = true
 	_enter_combat()
 	_save_run()
 
@@ -706,6 +761,11 @@ func _enter_combat() -> void:
 	sound.set_combat(false)
 	sound.set_floor_music(floor_number)
 	ui.show_hud()
+	if _next_wave == 0:
+		if floor_number == 2 and inventory.boon_history.has(2):
+			_trigger_bark_once("BARK_CORRUPTION_FIRST")
+		elif floor_number == 3:
+			_trigger_bark_once("BARK_GROUNDS_ENTER")
 	floor_manager.start_floor(current_floor, player, actors, _next_wave, hash([seed, floor_number]))
 	if not _wave_drops.is_empty():
 		floor_manager.wait_for_wave = 0.0
@@ -775,14 +835,29 @@ func _enter_safe() -> void:
 	ui.show_hud()
 
 func _crystal_state(value: String) -> void:
-	if floor_number == floors.size() and features.has_method("set_crystal_state"):
+	if floor_number == floors.size():
+		arena.set_royal_seal_lit(false)
 		features.set_crystal_state(value)
 
-func _on_boss_phase(_kind: String, phase: int) -> void:
+func _on_boss_phase(kind: String, phase: int) -> void:
 	sound.set_boss_stage(phase)
+	if kind == "elite" and floor_number == 5 and phase == 2 and state == State.COMBAT:
+		_trigger_bark_once("BARK_F5_PHASE2")
+	elif kind == "lord" and floor_number == floors.size() and state == State.COMBAT:
+		arena.set_royal_seal_lit(phase == 2)
+		features.set_crystal_boss_glint(phase == 2, loc.high_quality)
+		match phase:
+			2: _trigger_bark_once("BARK_F10_PHASE2")
+			3: _trigger_bark_once("BARK_F10_PHASE3")
 	for projectile in projectiles.get_children():
 		if not projectile.friendly and not projectile.trap_arrow:
 			projectile.cancel()
+
+func _trigger_bark_once(key: String, seconds := 5.5) -> void:
+	if shown_barks.has(key):
+		return
+	shown_barks[key] = true
+	ui.show_bark(key, {}, seconds)
 
 func _add_pickup(id: String, position: Vector2) -> void:
 	if id not in GameData.STACKABLE:
@@ -847,6 +922,8 @@ func _on_inventory_requested(operation: String, id: String) -> void:
 				sound.play("magic_enhance", true)
 				ui.play_magic_feedback(id)
 				ui.notify("UI_CORRUPTION_SUCCESS", {}, 2.0)
+				if inventory.spent_beads() == 1:
+					_trigger_bark_once("BARK_TAINT_FIRST")
 		"craft":
 			if inventory.craft_potion():
 				_check_codex(codex.discover_item("POTION"))
@@ -916,7 +993,15 @@ func end_run(victory: bool) -> void:
 	sound.set_combat(false)
 	sound.set_music("ending" if victory else "")
 	var error := saves.invalidate()
-	ui.show_result(victory, floor_number, kills, elapsed, inventory.owned)
+	var subtitle_key := ""
+	if victory:
+		if GameData.reveals_lord_identity(inventory.read + codex.read):
+			subtitle_key = "UI_VICTORY_SUB_TRUE"
+	elif floor_number >= 8:
+		subtitle_key = "UI_DEFEAT_SUB_03"
+	elif floor_number >= 5:
+		subtitle_key = "UI_DEFEAT_SUB_02"
+	ui.show_result(victory, floor_number, kills, elapsed, inventory.owned, subtitle_key)
 	ui.notify("" if error == OK else "UI_SAVE_INVALIDATE_ERROR")
 
 func _on_enemy_killed(enemy: Node) -> void:
@@ -972,6 +1057,9 @@ func _clear_children(parent: Node) -> void:
 		node.queue_free()
 
 func _clear_world() -> void:
+	shown_barks.clear()
+	ui.clear_bark()
+	_stop_lord_intro_pan()
 	if _lord_animation != null:
 		_lord_animation.kill()
 		_lord_animation = null

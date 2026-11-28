@@ -2,7 +2,7 @@
 
 十层俯视角动作 Roguelite，使用 Godot 4.7.2 / GDScript。玩家在塔前装备武器，进塔战斗、搜集和魔化，击败塔顶领主后亲手触摸水晶。界面与文稿支持简体中文和美式英语。
 
-当前开发候选为 **0.4.0-dev**，本轮改版以 **0.3.0**（`a3955b6`）为基线。[GitHub Releases](https://github.com/NQBMotoki/Project-TOWER/releases)
+当前开发预览版本为 **0.5.0**，对应 Git 标签 `0.5.0`。开发基线为 `0.4.0`（`bdfa33d`）。[GitHub Releases](https://github.com/NQBMotoki/Project-TOWER/releases)
 
 ## 启动与操作
 
@@ -25,18 +25,20 @@ godot --path .
 
 ## 设置与续档
 
-设置保存语言、画质、按键、总音量、配乐和音效音量。Esc 固定。暂停菜单的保存并返回主菜单，或正常关闭窗口，均可保留当前局。波中从本波初始状态恢复。波间、清场探索或转场从保存时的阶段继续。损坏的主档可尝试从同一局备份恢复。主菜单图鉴保留跨局发现与已读记录。0.2.1 五层存档与完全体不兼容。
+设置保存语言、画质、按键、总音量、配乐和音效音量。Esc 固定。暂停菜单的保存并返回主菜单，或正常关闭窗口，均可保留当前局。波中从本波初始状态恢复。波间、清场探索或转场从保存时的阶段继续。损坏的主档可尝试从同一局备份恢复。主菜单图鉴保留跨局发现与已读记录。0.2.1 五层存档与 0.3.0 及以上十层版本不兼容。
 
 ## 文档
 
 - [游戏设计文档](docs/GDD.md)
 - [技术架构](docs/architecture.md)
 - [本地化规范](docs/localization.md)
+- [文本书写指导](docs/writing-guide.md)
 - [世界观设定](docs/worldbuilding.md)
-- [Excel 设定表](data/design/Project-TOWER-设定表.xlsx)
+- [Excel 设定表](data/design/settings.xlsx)
+- [场景文本工作簿](data/design/localization.xlsx)
 - [美术和音频资产交接](docs/asset-handoff.md)
 
-排期、QA、模块细则与交付材料通过团队在线目录维护。本地待同步稿位于项目旁的 `Project-TOWER-OnlineDocsCandidates`。 [在线文档目录](https://docs.qq.com/sheet/DT2t0WEdBd3RGcFFz?tab=BB08J2)
+排期、QA、模块细则与交付材料通过团队在线目录维护。本地归档与待同步稿位于项目旁的 `Project-TOWER-Notes`。[在线文档目录](https://docs.qq.com/sheet/DT2t0WEdBd3RGcFFz?tab=BB08J2)
 
 ## 验证与导出
 
@@ -47,9 +49,11 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/test_mvp.gd
 godot --headless --path . --script res://tests/test_mvp.gd -- --candidate
 godot --headless --path . --script res://tests/test_settings.gd
-python3 tools/export_settings.py data/design/Project-TOWER-设定表.xlsx --check
-python3 tools/import_localization.py data/design/Project-TOWER-游戏文本-按场景.xlsx --candidate --check
+python3 tools/export_settings.py --check
+python3 tools/import_localization.py --candidate --check
 ```
+
+上述两条表格校验命令默认读取 [data/design/settings.xlsx](data/design/settings.xlsx) 与 [data/design/localization.xlsx](data/design/localization.xlsx)，也可通过命令行显式传入 `.xlsx` 路径或环境变量 `TOWER_SETTINGS_WORKBOOK` / `TOWER_LOCALIZATION_WORKBOOK` 覆盖。
 
 使用 [导出预设](export_presets.cfg) 与 Godot 4.7.2 导出模板。正式组包前核对源码、导出元数据、包名和验收版本。
 

@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1")
 tip_key = "TIP_F10"
+entry_note_key = "NOTE_F10"
 waves = Array[PackedStringArray]([PackedStringArray("lord")])
 obstacle_count = 3
 keep_center_open = true

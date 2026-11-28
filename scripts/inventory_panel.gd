@@ -15,6 +15,17 @@ const DETAIL_X := 675.0
 const DETAIL_WIDTH := 419.0
 const DETAIL_END := 485.0
 const COMPARED_STATS := ["physical", "magic", "max_hp", "speed", "critical", "lifesteal"]
+const ENHANCEMENT_GLYPHS := {
+	"physical": "blade", "magic": "bolt", "max_hp": "shield",
+	"speed": "step", "critical": "chain", "interval": "clock",
+}
+const ENEMY_NOTES := {
+	"slime": "ENEMY_SLIME_NOTE",
+	"skeleton": "ENEMY_SKELETON_NOTE",
+	"archer": "ENEMY_ARCHER_NOTE",
+	"elite": "ENEMY_ELITE_NOTE",
+	"lord": "ENEMY_LORD_NOTE",
+}
 
 enum Page { BAG, CORRUPTION, CRAFT, CODEX }
 
@@ -72,6 +83,7 @@ func setup(interface: CanvasLayer, service: Node) -> void:
 	entries.add_theme_color_override("font_color", ui.INK)
 	add_child(entries)
 	entries.item_selected.connect(func(index: int):
+		ui.skip_magic_feedback()
 		selected = str(entries.get_item_metadata(index))
 		ui.ui_sound_requested.emit("ui_focus")
 		_refresh_selection())
@@ -155,6 +167,7 @@ func show_codex(progress: RunCodex) -> void:
 	_switch_page(Page.CODEX)
 
 func _switch_page(index: int) -> void:
+	ui.skip_magic_feedback()
 	page = index as Page
 	selected = ""
 	refresh()
@@ -381,8 +394,11 @@ func _show_enemy() -> void:
 	_set_entry_heading(loc.text(_enemy_key(selected, "NAME")), selected)
 	var data: Dictionary = GameData.ENEMIES[selected]
 	detail.text = loc.text(_enemy_key(selected, "DESC"), data)
-	if selected == "lord" and (_has_read("LORE_F1") or _has_read("LORE_ORDER")) and (_has_read("LORE_RESEARCH") or _has_read("LORE_TRIAL")):
-		detail.text += "\n\n" + loc.text("ENEMY_LORD_IDENTITY")
+	if selected != "lord" or GameData.reveals_lord_identity(_all_read_books()):
+		if selected == "lord":
+			detail.text += "\n\n" + loc.text("ENEMY_LORD_IDENTITY")
+		if ENEMY_NOTES.has(selected):
+			detail.text += "\n\n" + loc.text(ENEMY_NOTES[selected])
 	annotation.text = loc.text("UI_CODEX_ENEMY_HP", {"hp": int(data.hp)})
 
 func _show_corruption() -> void:
@@ -394,6 +410,9 @@ func _show_corruption() -> void:
 		levels[selected] = level + 1
 	var preview := PlayerStats.calculate(inventory.equipped, levels, inventory.boon_levels())
 	_set_entry_heading(_stat_name(selected), "pearl")
+	var glyph: Texture2D = ui.progression_glyph(ENHANCEMENT_GLYPHS.get(selected, "blood"))
+	if glyph != null:
+		picture.texture = glyph
 	detail.text = loc.text("UI_CORRUPTION_BALANCE", {"count": inventory.blood_beads}) + "\n\n"
 	var weapon := inventory.current_weapon()
 	if selected == "interval":
@@ -500,6 +519,15 @@ func _set_action(action_id: String, key: String, enabled := true) -> void:
 
 func _item_name(id: String) -> String:
 	return loc.text(GameData.name_key(id))
+
+func _all_read_books() -> Array[String]:
+	var merged: Array[String] = []
+	for source in [inventory, codex]:
+		if source != null:
+			for id in source.read:
+				if id not in merged:
+					merged.append(id)
+	return merged
 
 func _has_read(id: String) -> bool:
 	return (inventory != null and id in inventory.read) or (codex != null and id in codex.read)

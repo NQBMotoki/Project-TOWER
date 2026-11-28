@@ -132,6 +132,10 @@ func set_crystal_state(state: String) -> void:
 	if _crystal != null:
 		_crystal.set_state(state)
 
+func set_crystal_boss_glint(active: bool, animated: bool) -> void:
+	if _crystal != null:
+		_crystal.set_boss_glint(active, animated)
+
 static func _generate(arena_layout: ArenaLayout, number: int, run_seed: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, WorldData.ID, number])

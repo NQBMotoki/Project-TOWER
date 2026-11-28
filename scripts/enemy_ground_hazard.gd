@@ -13,10 +13,12 @@ var duration_total := 0.0
 var damage := 0.0
 var hit_cooldown := 0.0
 var burst := false
+var _burst_cue := ""
 var _near_edge := PackedVector2Array()
 var _far_edge := PackedVector2Array()
 
-func setup(player: Node2D, segment: Vector2, size: float, delay: float, duration: float, amount: float) -> void:
+func setup(player: Node2D, segment: Vector2, size: float, delay: float, duration: float,
+		amount: float, burst_cue: String) -> void:
 	target = player
 	extent = segment
 	radius = size
@@ -26,6 +28,7 @@ func setup(player: Node2D, segment: Vector2, size: float, delay: float, duration
 	duration_total = duration
 	damage = amount
 	burst = delay > 0.0
+	_burst_cue = burst_cue
 	show_behind_parent = true
 
 func _ready() -> void:
@@ -57,7 +60,8 @@ func _physics_process(delta: float) -> void:
 		if warning > 0.0:
 			queue_redraw()
 			return
-		sound_requested.emit("enemy_zone_burst", global_position)
+		if not _burst_cue.is_empty():
+			sound_requested.emit(_burst_cue, global_position)
 		_hurt_target()
 	remaining -= delta
 	if remaining <= 0.0:

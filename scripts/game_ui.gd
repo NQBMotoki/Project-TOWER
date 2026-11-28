@@ -15,6 +15,7 @@ signal dialogue_finished
 signal dialogue_progressed(line: int)
 signal boon_chosen(id: String)
 signal cinematic_skipped
+signal cinematic_advance_requested
 signal inventory_requested(operation: String, id: String)
 
 const Cinematics = preload("res://scripts/run_cinematics.gd")
@@ -29,6 +30,7 @@ const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const InventoryPanel = preload("res://scripts/inventory_panel.gd")
 const RevealScene = preload("res://scenes/world/floor_reveal.tscn")
 const TitleScene = preload("res://scenes/ui/title_screen.tscn")
+const OpeningScene = preload("res://scenes/ui/opening_cutscene.tscn")
 const INK := Color("efe8d8")
 const MUTED := Color("b6ae9f")
 const GOLD := Color("dbad82")
@@ -39,6 +41,49 @@ const EDGE := Color("645349")
 const RULE := Color("48413a")
 
 const HP_BAR_WIDTH := 180.0
+const PROGRESSION_GLYPHS := ["blade", "bolt", "shield", "blood", "step", "clock", "chain"]
+
+class EnhancementInk extends Node2D:
+	const FLIGHT := 0.21
+	const ETCH := 0.24
+	const DURATION := 0.64
+	var start: Vector2
+	var destination: Vector2
+	var pearl: Texture2D
+	var reduced_motion := false
+	var time := 0.0:
+		set(value):
+			time = value
+			queue_redraw()
+
+	func _draw() -> void:
+		if not reduced_motion and time < FLIGHT:
+			var progress := time / FLIGHT
+			var lead := _trace_position(progress)
+			for segment in range(1, 8):
+				var head := maxf(0.0, progress - float(segment - 1) * 0.035)
+				var tail := maxf(0.0, progress - float(segment) * 0.035)
+				var alpha := 0.72 * (1.0 - float(segment) / 8.0) * smoothstep(0.0, 0.32, progress)
+				draw_line(_trace_position(tail), _trace_position(head), Color(0.74, 0.39, 0.85, alpha), 2.0, true)
+			if pearl != null and progress < 0.4:
+				var diameter := lerpf(23.0, 5.0, progress / 0.4)
+				var size := Vector2.ONE * diameter
+				draw_texture_rect(pearl, Rect2(lead - size / 2.0, size), false, Color(1.0, 1.0, 1.0, 1.0 - progress / 0.4))
+			return
+		var age := time - (0.0 if reduced_motion else FLIGHT)
+		var progress := 1.0 if reduced_motion else clampf(age / ETCH, 0.0, 1.0)
+		var fade := smoothstep(0.02, 0.12, age) * (1.0 - smoothstep(0.4, DURATION, time))
+		for mark in range(8):
+			var angle := -PI / 2.0 + float(mark) * TAU / 8.0
+			if float(mark) / 8.0 >= progress:
+				break
+			var tint := Color(0.73, 0.43, 0.81, fade * (0.36 if reduced_motion else 0.72))
+			draw_arc(destination, 39.0, angle, angle + 0.42, 6, tint, 1.5, true)
+			var direction := Vector2.from_angle(angle)
+			draw_line(destination + direction * 42.0, destination + direction * 46.0, tint, 1.4, true)
+
+	func _trace_position(progress: float) -> Vector2:
+		return start.lerp(destination, progress) - Vector2(43.0 * sin(PI * progress), 0.0)
 
 var loc: Node
 var root: Control
@@ -80,6 +125,13 @@ var status_marker: ColorRect
 var status_key := ""
 var status_values: Dictionary = {}
 var status_remaining := 0.0
+var bark_panel: Panel
+var bark_label: Label
+var bark_key := ""
+var bark_values: Dictionary = {}
+var bark_remaining := 0.0
+var result_subtitle: Label
+var result_subtitle_key := ""
 var pickup_label: Label
 var pickup_panel: Panel
 var pickup_icon: TextureRect
@@ -125,9 +177,12 @@ var story_effects: Node2D
 var boss_panel: Panel
 var boss_title: Label
 var boss_fill: ColorRect
+var opening_cutscene: Control
+var _opening_sequence := false
 var _ending_sequence := false
 var _skip_ending: Button
 var _magic_tween: Tween
+var _magic_layer: Control
 var transition_floor: Label
 var transition_tip: Label
 var transition_note: Label
@@ -269,6 +324,11 @@ func _build_ui() -> void:
 	_skip_ending = _text_button(transition, "SkipEnding", Rect2(1006, 648, 226, 41), "UI_END_SKIP",
 		func(): cinematic_skipped.emit())
 	_skip_ending.hide()
+	opening_cutscene = OpeningScene.instantiate()
+	transition.add_child(opening_cutscene)
+	opening_cutscene.setup(loc)
+	_wire_button(opening_cutscene.skip_button, "ui_confirm")
+	opening_cutscene.skip_requested.connect(func(): cinematic_skipped.emit())
 	_build_boons()
 
 	result = _layer("Result")
@@ -296,6 +356,9 @@ func _build_ui() -> void:
 	settings.setup(self, loc)
 	bag = InventoryPanel.new()
 	_add_overlay(bag, "Inventory")
+	bag.visibility_changed.connect(func():
+		if not bag.visible:
+			skip_magic_feedback())
 	bag.setup(self, loc)
 	bag.item_requested.connect(func(operation: String, id: String): inventory_requested.emit(operation, id))
 	lore = _make_overlay("Lore")
@@ -349,6 +412,10 @@ func _build_ui() -> void:
 	status_marker = _color(status_panel, Rect2(0, 0, 3, 54), GOLD)
 	status_label = _label(status_panel, Vector2(13, 0), Vector2(405, 54), 15, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 	status_panel.hide()
+	bark_panel = _panel(status, Rect2(310, 540, 660, 48), INSET, RULE)
+	bark_panel.name = "Bark"
+	bark_label = _label(bark_panel, Vector2(16, 0), Vector2(628, 48), 17, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
+	bark_panel.hide()
 	pickup_panel = _panel(status, Rect2(32, 646, 316, 43), INSET, Color.TRANSPARENT)
 	pickup_icon = TextureRect.new()
 	pickup_icon.position = Vector2(11, 8)
@@ -582,9 +649,10 @@ func _input(event: InputEvent) -> void:
 			_advance_dialogue()
 		elif event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
 			get_viewport().set_input_as_handled()
-			dialogue_line = maxi(0, dialogue_line - 1)
-			_refresh_dialogue()
-			dialogue_progressed.emit(dialogue_line)
+			if dialogue_line > 0:
+				dialogue_line -= 1
+				_refresh_dialogue()
+				dialogue_progressed.emit(dialogue_line)
 		return
 	if top == null and boon_panel.visible:
 		if event.is_action_pressed("next"):
@@ -597,6 +665,10 @@ func _input(event: InputEvent) -> void:
 			var index := maxi(0, boon_cards.find(get_viewport().gui_get_focus_owner()))
 			_focus(boon_cards[posmod(index + (-1 if event.is_action_pressed("move_left") else 1), 3)])
 			return
+	if top == null and _opening_sequence and event.is_action_pressed("next"):
+		get_viewport().set_input_as_handled()
+		cinematic_advance_requested.emit()
+		return
 	if top == null and _ending_sequence and event.is_action_pressed("next"):
 		get_viewport().set_input_as_handled()
 		cinematic_skipped.emit()
@@ -615,6 +687,11 @@ func _show_base(active: Control) -> void:
 	for screen in [pause, overwrite, settings, bag, lore, dialogue]:
 		screen.hide()
 	boon_panel.hide()
+	_opening_sequence = false
+	opening_cutscene.clear()
+	for layer: CanvasItem in [transition_shade, transition_reveal, transition_chapter,
+			transition_floor, transition_tip, transition_note]:
+		layer.show()
 	_ending_sequence = false
 	_skip_ending.hide()
 	story_effects.clear()
@@ -705,13 +782,15 @@ func show_boons(offer: Array[String], inventory: RunInventory) -> void:
 func hide_boons() -> void:
 	boon_panel.hide()
 
+func boon_card_bounds(index: int) -> Rect2:
+	return boon_cards[index].get_global_rect() if index >= 0 and index < boon_cards.size() else Rect2()
+
 func _refresh_boons() -> void:
 	if _boon_ids.size() != 3 or _boon_inventory == null:
 		return
 	boon_title.text = loc.text("UI_BOON_TITLE")
 	boon_prompt.text = loc.text("UI_BOON_CONFIRM", {"next": loc.binding("next")})
 	var levels := _boon_inventory.boon_levels()
-	var glyphs := ["blade", "bolt", "shield", "blood", "step", "clock", "chain"]
 	for i in range(3):
 		var id := _boon_ids[i]
 		var card: Dictionary = Boons.CARDS[id]
@@ -722,12 +801,17 @@ func _refresh_boons() -> void:
 		boon_effects[i].text = loc.text("BOON_%s_EFFECT" % id)
 		if card.has("stats"):
 			boon_effects[i].text += "\n" + _boon_comparison(id, levels)
-		if _boon_icons_art != null:
-			var icon := AtlasTexture.new()
-			icon.atlas = _boon_icons_art
-			icon.region = Rect2(glyphs.find(card.icon) * 24, 0, 24, 24)
-			boon_icons[i].texture = icon
+		boon_icons[i].texture = progression_glyph(card.icon)
 		boon_cards[i].tooltip_text = boon_names[i].text + "\n" + boon_effects[i].text
+
+func progression_glyph(name: String) -> Texture2D:
+	var slot := PROGRESSION_GLYPHS.find(name)
+	if _boon_icons_art == null or slot < 0:
+		return null
+	var glyph := AtlasTexture.new()
+	glyph.atlas = _boon_icons_art
+	glyph.region = Rect2(slot * 24, 0, 24, 24)
+	return glyph
 
 func _boon_comparison(id: String, levels: Dictionary) -> String:
 	var candidate := levels.duplicate()
@@ -751,26 +835,46 @@ func _boon_comparison(id: String, levels: Dictionary) -> String:
 	return " · ".join(changes)
 
 func play_magic_feedback(dimension: String) -> void:
-	if _magic_tween != null and _magic_tween.is_running():
+	if magic_feedback_active():
 		return
-	var art := TextureRect.new()
-	art.texture = EditionArt.icon("pearl")
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.size = Vector2(28, 28)
-	art.position = bag.action.position - Vector2(46, 20)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bag.add_child(art)
-	var summary := _label(bag, bag.action.position - Vector2(80, 56), Vector2(240, 32), 15, Color("e1adea"), HORIZONTAL_ALIGNMENT_CENTER)
-	summary.text = loc.text("UI_MAGIC_LEVEL_CUE", {"stat": bag._stat_name(dimension), "level": bag.inventory.corruption[dimension]})
-	summary.modulate.a = 0.0
-	_magic_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	if loc.high_quality:
-		_magic_tween.tween_property(art, "position", bag.action.position + Vector2(30, -26), 0.21).set_trans(Tween.TRANS_QUAD)
-	_magic_tween.tween_property(art, "modulate:a", 0.0, 0.24)
-	_magic_tween.parallel().tween_property(summary, "modulate:a", 1.0, 0.20)
-	_magic_tween.tween_property(summary, "modulate:a", 0.0, 0.19)
-	_magic_tween.tween_callback(art.queue_free)
-	_magic_tween.tween_callback(summary.queue_free)
+	_magic_layer = Control.new()
+	_magic_layer.name = "EnhancementFeedback"
+	_magic_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bag.add_child(_magic_layer)
+	var ink := EnhancementInk.new()
+	ink.start = bag.action.position + Vector2(23, -10)
+	ink.destination = bag.picture.position + bag.picture.size / 2.0
+	ink.pearl = EditionArt.icon("pearl")
+	ink.reduced_motion = not loc.high_quality
+	_magic_layer.add_child(ink)
+	var title_at: Vector2 = bag.detail_title.position
+	var title_width: float = bag.detail_title.size.x
+	var caption := _label(_magic_layer, title_at + Vector2(0, 41), Vector2(title_width, 30), 15, Color("e1adea"))
+	var stat: String = bag._stat_name(dimension)
+	var level: int = bag.inventory.corruption[dimension]
+	var old_line: String = loc.text("UI_MAGIC_LEVEL_CUE", {"stat": stat, "level": level - 1})
+	var new_line: String = loc.text("UI_MAGIC_LEVEL_CUE", {"stat": stat, "level": level})
+	_magic_tween = _magic_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_magic_tween.tween_method(func(time: float):
+		ink.time = time
+		if ink.reduced_motion and time < 0.2:
+			caption.text = old_line
+			caption.modulate.a = 1.0 - smoothstep(0.0, 0.2, time)
+		else:
+			caption.text = new_line
+			var reveal := 0.2 if ink.reduced_motion else EnhancementInk.FLIGHT + EnhancementInk.ETCH
+			caption.modulate.a = smoothstep(reveal, reveal + 0.12, time)
+	, 0.0, EnhancementInk.DURATION, EnhancementInk.DURATION)
+	_magic_tween.tween_callback(_magic_layer.queue_free)
+
+func skip_magic_feedback() -> void:
+	if not is_instance_valid(_magic_layer):
+		return
+	if _magic_tween != null and _magic_tween.is_running():
+		_magic_tween.kill()
+	_magic_layer.hide()
+	_magic_layer.queue_free()
+	_magic_layer = null
 
 func magic_feedback_active() -> bool:
 	return _magic_tween != null and _magic_tween.is_running()
@@ -806,6 +910,23 @@ func _update_dialogue_anchor() -> void:
 	var tail_y := bubble_pos.y + (bubble_size.y - 2.0 if above else 2.0)
 	var tip := target + Vector2(0, -25.0 if above else 25.0)
 	dialogue_tail.polygon = PackedVector2Array([Vector2(tail_x - 10, tail_y), Vector2(tail_x + 10, tail_y), tip])
+
+func show_opening_story() -> void:
+	_show_base(transition)
+	_opening_sequence = true
+	for layer: CanvasItem in [transition_shade, transition_reveal, transition_chapter,
+			transition_floor, transition_tip, transition_note, _skip_ending]:
+		layer.hide()
+	opening_cutscene.show()
+
+func set_opening_progress(time: float, reduced_motion: bool) -> void:
+	opening_cutscene.show_at(time, reduced_motion)
+
+func opening_next_time(time: float) -> float:
+	return opening_cutscene.next_shot_time(time)
+
+func opening_cues_between(previous: float, current: float) -> Array:
+	return opening_cutscene.cues_between(previous, current)
 
 func show_ending_story() -> void:
 	show_special_transition("TRANSITION_END_TITLE", "TRANSITION_END_TIP")
@@ -845,14 +966,17 @@ func _refresh_transition() -> void:
 	transition_floor.text = loc.text(data.title)
 	transition_tip.text = "" if data.tip.is_empty() else loc.text(data.tip)
 	transition_note.text = "" if data.note.is_empty() else loc.text(data.note)
-	var title_x := 612.0 if data.map else 280.0
-	var title_width := 550.0 if data.map else 720.0
+	transition_reveal.position = Vector2(385, 355) if data.map else Vector2(640, 344)
+	var title_x := 280.0
+	var title_width := 720.0
+	if data.map:
+		title_x = transition_reveal.map_right_edge() + 40.0
+		title_width = transition.get_viewport_rect().size.x - title_x - 64.0
 	for label in [transition_chapter, transition_floor, transition_tip, transition_note]:
 		label.z_index = 0
 		label.position.x = title_x
 		label.size.x = title_width
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if data.map else HORIZONTAL_ALIGNMENT_CENTER
-	transition_reveal.position = Vector2(385, 355) if data.map else Vector2(640, 344)
 
 func set_transition_progress(time: float, duration: float, stair_end := Cinematics.STAIR_CLIMB_END) -> void:
 	var data := transition_label_data
@@ -983,7 +1107,8 @@ func _clear_layer(screen: Control) -> void:
 		screen.remove_child(child)
 		child.queue_free()
 
-func show_result(victory: bool, floor_number: int, kills: int, elapsed: float, items: Array[String]) -> void:
+func show_result(victory: bool, floor_number: int, kills: int, elapsed: float, items: Array[String], subtitle_key: String = "") -> void:
+	clear_bark()
 	clear_pickup_notices()
 	_show_base(result)
 	_clear_layer(result)
@@ -993,7 +1118,9 @@ func show_result(victory: bool, floor_number: int, kills: int, elapsed: float, i
 	_color(result, Rect2(356, 167, 568, 2), accent.darkened(0.17))
 	var heading := _label(result, Vector2(356, 170), Vector2(568, 64), 38, accent, HORIZONTAL_ALIGNMENT_CENTER)
 	heading.text = loc.text("UI_VICTORY" if victory else "UI_DEFEAT")
-	_label(result, Vector2(356, 234), Vector2(568, 51), 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER, true).text = loc.text("UI_VICTORY_SUB" if victory else "UI_DEFEAT_SUB")
+	result_subtitle = _label(result, Vector2(356, 234), Vector2(568, 51), 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	result_subtitle_key = subtitle_key if not subtitle_key.is_empty() else ("UI_VICTORY_SUB" if victory else "UI_DEFEAT_SUB")
+	result_subtitle.text = loc.text(result_subtitle_key)
 	var stats := [["UI_RESULT_FLOOR", str(floor_number)], ["UI_RESULT_KILLS", str(kills)], ["UI_RESULT_TIME", "%02d:%02d" % [floori(elapsed / 60.0), int(elapsed) % 60]]]
 	for i in range(stats.size()):
 		var x := 356 + i * 192
@@ -1023,6 +1150,7 @@ func show_result(victory: bool, floor_number: int, kills: int, elapsed: float, i
 func _refresh_text() -> void:
 	for entry in _static_text:
 		entry[0].text = loc.text(entry[1])
+	opening_cutscene.refresh_text()
 	settings.refresh()
 	_refresh_transition()
 	refresh_inventory()
@@ -1031,6 +1159,28 @@ func _refresh_text() -> void:
 	_refresh_boons()
 	_refresh_status()
 	_refresh_pickup_notice()
+	if result.visible and is_instance_valid(result_subtitle):
+		result_subtitle.text = loc.text(result_subtitle_key)
+
+func show_bark(key: String, values: Dictionary = {}, seconds := 5.5) -> void:
+	bark_key = key
+	bark_values = values.duplicate()
+	bark_remaining = seconds
+	_refresh_bark()
+
+func clear_bark() -> void:
+	bark_key = ""
+	bark_values.clear()
+	bark_remaining = 0.0
+	bark_panel.hide()
+
+func _refresh_bark() -> void:
+	var top := top_overlay()
+	bark_panel.visible = not bark_key.is_empty() and bark_remaining > 0.0 and (top == null or top == bag)
+	if bark_panel.visible:
+		# Keep the inventory's bottom-row buttons clear.
+		bark_panel.position.y = 669.0 if top == bag else 540.0
+		bark_label.text = loc.text(bark_key, bark_values)
 
 func notify(key: String, values: Dictionary = {}, seconds := 0.0) -> void:
 	status_key = key
@@ -1048,6 +1198,7 @@ func _refresh_status() -> void:
 	var is_blood := status_key.begins_with("UI_PEARL_") or status_key == "UI_CORRUPTION_SUCCESS"
 	status_marker.color = BLOOD if is_blood else GOLD
 	status_label.text = loc.text(status_key, status_values) if status_panel.visible else ""
+	_refresh_bark()
 	_refresh_pickup_notice()
 
 func notify_pickup(id: String, count := 1) -> void:
@@ -1087,6 +1238,10 @@ func _refresh_pickup_notice() -> void:
 
 func _process(delta: float) -> void:
 	_update_dialogue_anchor()
+	if bark_panel.visible:
+		bark_remaining -= delta
+		if bark_remaining <= 0.0:
+			clear_bark()
 	if pickup_panel.visible and pickup_remaining > 0.0:
 		pickup_remaining -= delta
 		if pickup_remaining <= 0.0:
