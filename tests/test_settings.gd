@@ -163,7 +163,8 @@ func _verify_book(game: Node2D) -> void:
 	book.refresh()
 	var life_row := book.comparison.get_child(18) as Label
 	var life_delta := book.comparison.get_child(20) as Label
-	_check(book.comparison.visible and life_row.text == game.loc.text("UI_STAT_LIFESTEAL") and life_delta.text == "+5 HP",
+	var expected_life := "+5HP" if game.loc.locale == "zh_CN" else "+5 HP"
+	_check(book.comparison.visible and life_row.text == game.loc.text("UI_STAT_LIFESTEAL") and life_delta.text == expected_life,
 		"The equipment comparison shows sword-kill healing in HP")
 	book.action.pressed.emit()
 	_check(game.player.weapon == "U06" and game.player.stats.lifesteal == 5.0,

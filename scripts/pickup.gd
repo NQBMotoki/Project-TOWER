@@ -5,10 +5,15 @@ const EditionArt = preload("res://data/edition_art.gd")
 const Lighting = preload("res://scripts/tower_lighting.gd")
 const ICON_SIZE := 26.0
 const LANDING_TIME := 0.22
+const UPRIGHT_ANGLES := {
+	"START_SWORD": deg_to_rad(147.0),
+	"START_STAFF": deg_to_rad(-53.0),
+}
 
 static var _rendered: Dictionary = {}
 
 var item_id := ""
+var upright := false
 var guided := false:
 	set(value):
 		guided = value
@@ -49,10 +54,15 @@ func _ready() -> void:
 		var graphics := _pickup_graphics(sprite.texture)
 		sprite.texture = graphics[0]
 		_outline.texture = graphics[1]
-		_position = Vector2(0, -sprite.texture.get_height() * 0.44)
+		_position = Vector2(0, -15.0 if upright else -sprite.texture.get_height() * 0.44)
 	else:
-		_position = Vector2(0, -7)
-	if GameData.slot_for(item_id) == "weapon":
+		_position = Vector2(0, -11.0 if upright else -7.0)
+	if upright:
+		var angle: float = UPRIGHT_ANGLES.get(item_id, 0.0)
+		sprite.rotation = angle
+		_outline.rotation = angle
+		_shadow_size = Vector2(12, 5)
+	elif GameData.slot_for(item_id) == "weapon":
 		_shadow_size = Vector2(30, 7)
 	elif item_id in GameData.STACKABLE:
 		_shadow_size = Vector2(17, 7)
@@ -75,6 +85,11 @@ func _move_art(point: Vector2) -> void:
 	_marker.position = point
 	queue_redraw()
 
+func _art_half_height() -> float:
+	if upright:
+		return 16.0
+	return sprite.texture.get_height() * 0.5 if sprite.texture != null else 10.0
+
 func _refresh_marker() -> void:
 	if _marker == null:
 		return
@@ -82,14 +97,14 @@ func _refresh_marker() -> void:
 	_outline.modulate = Color("b7e4ff") if guided else Color("f3dfb1")
 	_key.text = _key_name
 	_key.visible = _focused and not _key_name.is_empty()
-	var half_height := sprite.texture.get_height() * 0.5 if sprite.texture != null else 10.0
+	var half_height := _art_half_height()
 	var width := maxf(56.0, _key.get_minimum_size().x + 6.0)
 	_key.size = Vector2(width, 18)
 	_key.position = Vector2(-width / 2.0, -half_height - 20.0)
 	_marker.queue_redraw()
 
 func _draw_marker() -> void:
-	var half_height := sprite.texture.get_height() * 0.5 if sprite.texture != null else 10.0
+	var half_height := _art_half_height()
 	if guided and not _key.visible:
 		var lift := -half_height - 9.0
 		_marker.draw_polyline(PackedVector2Array([Vector2(-5, lift - 5), Vector2(0, lift), Vector2(5, lift - 5)]),
@@ -132,7 +147,7 @@ func _draw() -> void:
 	draw_texture_rect(Lighting.radial_texture(), shadow, false, Color(0.045, 0.038, 0.06, 0.82))
 	if sprite.texture != null:
 		return
-	draw_set_transform(sprite.position)
+	draw_set_transform(sprite.position, sprite.rotation)
 	match item_id:
 		"START_SWORD", "U01", "U06":
 			draw_line(Vector2(-7, 8), Vector2(8, -8), Color("e6e5d3"), 4.0)

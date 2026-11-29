@@ -425,9 +425,13 @@ func _test_arrow_plate_and_pot() -> void:
 	var features = load("res://scenes/world/floor_features.tscn").instantiate()
 	world.add_child(features)
 	features.setup(player, player.layout, 0, 81)
+	check(features.pots.is_empty() and features.plates.is_empty()
+		and FloorFeatures.validate_snapshot(features.snapshot(), player.layout, 0, 81),
+		"tower grounds spawn no pots or arrow plates")
+	features.setup(player, player.layout, 1, 81)
 	features.enabled = true
 	var baseline: Dictionary = features.snapshot()
-	check(FloorFeatures.validate_snapshot(baseline, player.layout, 0, 81), "floor state passes validation")
+	check(FloorFeatures.validate_snapshot(baseline, player.layout, 1, 81), "floor state passes validation")
 	var pot: Node2D = features.pots[0].node
 	pot.take_damage(1.0)
 	check(not pot.alive, "pot damage breaks the pot")
@@ -516,9 +520,9 @@ func _defeat_wave(game: Node) -> void:
 		enemy.take_damage(100000.0)
 	await process_frame
 
-func _collect_at(game: Node, id: String) -> bool:
+func _collect_at(game: Node, id: String, point := Vector2.INF) -> bool:
 	for node in game.pickups.get_children():
-		if node.item_id == id:
+		if node.item_id == id and (point == Vector2.INF or node.position == point):
 			game.player.position = node.position
 			game._update_world_interactions()
 			check(node.get_parent() == game.pickups, "walking onto an item does not collect it")
@@ -535,6 +539,16 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 		and game.ui.opening_cutscene.is_visible_in_tree() and is_equal_approx(game.transition_remaining, 82.0),
 		"the 82-second opening starts with only the cutscene visible")
 	if checkpoints:
+		var legacy_opening: Dictionary = game._snapshot()
+		legacy_opening.features = {
+			"broken": [],
+			"plates": [{"windup": 0.0, "cooldown": 0.0, "held": false}],
+			"arrows": [],
+		}
+		var migration := RunSave.prepare_resume(legacy_opening, game.floors)
+		check(not migration.is_empty() and migration.data.features == game.features.snapshot()
+			and migration.data.ground == legacy_opening.ground,
+			"legacy opening saves drop camp mechanisms while preserving pickups")
 		var cutscene: Control = game.ui.opening_cutscene
 		var frame: TextureRect = cutscene.get_node("FrameViewport/Current")
 		for static_time in [2.0, 6.5]:
@@ -587,8 +601,28 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 		game.ui.cinematic_skipped.emit()
 		check(game.state == RunController.State.GROUNDS and game.player.can_move and not game.ui.opening_cutscene.visible,
 			"skipping the opening immediately returns camp control")
+		var skipped: Dictionary = game.saves.load_latest().data
+		check(skipped.transition == 0.0 and not RunSave.prepare_resume(skipped, game.floors).is_empty(),
+			"skipping the opening writes a resumable camp save with no remaining transition")
+		skipped.transition = 82.0
+		skipped.features = {
+			"broken": [],
+			"plates": [{"windup": 0.0, "cooldown": 0.0, "held": false}],
+			"arrows": [],
+		}
+		var legacy_camp := RunSave.prepare_resume(skipped, game.floors)
+		check(not legacy_camp.is_empty() and legacy_camp.data.transition == 0.0 and legacy_camp.data.features.plates.is_empty(),
+			"legacy camp saves after skipping the opening restore without timer or mechanisms")
 	await _finish_transition(game)
 	check(game.state == RunController.State.GROUNDS, "opening leads to free control at the tower front")
+	check(game.features.pots.is_empty() and game.features.plates.is_empty(), "tower grounds have no pots or arrow plates")
+	for node in game.pickups.get_children():
+		if node.item_id in GameData.STARTERS.values():
+			check(node.upright and not is_zero_approx(node.sprite.rotation)
+				and absf(node.position.x - game.entrance.position.x) <= 120.0,
+				"starter weapon stands upright beside the tower gate")
+		else:
+			check(not node.upright, "non-starter grounds pickup stays flat")
 	check(game.camera.zoom.is_equal_approx(Vector2(1.35, 1.35)), "camera shows 20 percent more world on each axis")
 	game.player.position = game.entrance.position
 	game._update_world_interactions()
@@ -600,6 +634,24 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 		game = await _restart_game(game, locale)
 		check(is_instance_valid(game.ghost) and game.ghost.elapsed >= 1.4 and not game.player.can_move,
 			"resuming the knight scene restores the gesture and input lock")
+		var gaze_from: Vector2 = game.entrance.position + Vector2(0, 62)
+		var to_ghost: Vector2 = gaze_from.direction_to(game.ghost.global_position + Vector2.UP * 16.0)
+		var to_first: Vector2 = gaze_from.direction_to(game.ghost.targets[0])
+		var to_second: Vector2 = gaze_from.direction_to(game.ghost.targets[1])
+		check(game.ghost.player_look_direction(gaze_from).is_equal_approx(to_ghost),
+			"player keeps watching the knight for a beat after the first point")
+		game._process(1.1)
+		check(game.ghost.player_look_direction(gaze_from).is_equal_approx(to_first),
+			"player looks at the first weapon after reacting")
+		game._process(1.4)
+		check(game.ghost.player_look_direction(gaze_from).is_equal_approx(to_ghost),
+			"player looks back at the knight after it points to the second weapon")
+		game._process(1.1)
+		check(game.ghost.player_look_direction(gaze_from).is_equal_approx(to_second),
+			"player then looks at the second weapon")
+		game._process(1.6)
+		check(game.ghost.player_look_direction(gaze_from).is_equal_approx(to_ghost),
+			"player turns back to the knight as it fades")
 		game._process(RunController.Ghost.DURATION + 0.02)
 		check(game.ghost_seen and not is_instance_valid(game.ghost), "ghost ends with a persistent weapon hint")
 		_check_bark(game, "BARK_GHOST_GUIDE")
@@ -655,6 +707,8 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			check(is_instance_valid(game.lord_preview) and game.lord_preview.position == ArenaLayout.LORD_INTRO_POSITION, "lord is visible at the protected dialogue position")
 			var left: InputEvent = InputMap.action_get_events("move_left")[0].duplicate()
 			left.pressed = true
+			var ui_left: InputEvent = InputMap.action_get_events("ui_left")[0].duplicate()
+			ui_left.pressed = true
 			var first_pose: Tween = game._lord_animation
 			game.ui._input(left)
 			check(game.ui.dialogue_line == 0 and game._lord_animation == first_pose,
@@ -662,14 +716,14 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			var intro_pan: Tween = game._lord_intro_pan
 			game.ui._advance_dialogue()
 			game.ui._input(left)
-			check(game.ui.dialogue_line == 0 and game._lord_intro_pan == intro_pan,
-				"replaying the first line keeps the same summit pan")
+			game.ui._input(ui_left)
+			check(game.ui.dialogue_line == 1 and game._lord_intro_pan == intro_pan,
+				"left input during dialogue does not rewind lines or restart the summit pan")
 			if intro_pan != null:
 				intro_pan.custom_step(0.75)
-			game.ui._advance_dialogue()
 			game.ui._input(left)
-			check(game.camera.offset.is_zero_approx(), "left on F10 cannot jump the settled camera back to the intro offset")
-			game.ui._advance_dialogue()
+			check(game.ui.dialogue_line == 1 and game.camera.offset.is_zero_approx(),
+				"left on F10 cannot rewind dialogue or jump the settled camera back to the intro offset")
 			if checkpoints:
 				game = await _restart_game(game, locale)
 				check(game.state == RunController.State.DIALOGUE and game.ui.dialogue_line == 1, "unfinished dialogue resumes on the same line")
@@ -679,8 +733,8 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 				game = await _restart_game(game, locale)
 				check(game.state == RunController.State.COMBAT and game.lord_introduced, "completed dialogue does not replay on combat resume")
 		check(game.floor_number == floor_number and game.state == RunController.State.COMBAT, "transitions enter the expected floor exactly once")
-		if floor_number in [2, 3]:
-			_check_bark(game, "BARK_CORRUPTION_FIRST" if floor_number == 2 else "BARK_GROUNDS_ENTER")
+		if floor_number in [1, 2]:
+			_check_bark(game, "BARK_GROUNDS_ENTER" if floor_number == 1 else "BARK_CORRUPTION_FIRST")
 			game.ui.clear_bark()
 			game._enter_combat()
 			check(not game.ui.bark_panel.visible, "re-entering combat does not repeat the F%d entry bark" % floor_number)
@@ -768,6 +822,9 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 				game.ui._advance_dialogue()
 			game._update_world_interactions()
 			check(game.state == RunController.State.SAFE and game.player.can_move, "the crystal awaits an explicit touch even when under the player")
+			game._process(2.1)
+			_check_bark(game, "BARK_F10_CRYSTAL_LURE")
+			game.ui.clear_bark()
 			if checkpoints:
 				game = await _restart_game(game, locale)
 				check(game.state == RunController.State.SAFE and game.lord_introduced, "defeated lord and open gate restore")
@@ -811,7 +868,10 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			game = await _restart_game(game, locale)
 			check(game.pearl_available and game.inventory.blood_beads == 0, "unclaimed altar resumes")
 			check(game.player.position.is_equal_approx(foot), "saved foot contact restores beside the visible cover edge")
-			check(_collect_at(game, "MUSHROOM") and _collect_at(game, "WATER"), "clear rewards give materials")
+			for point: Vector2 in game.current_floor.clear_pickups:
+				var id: String = game.current_floor.clear_pickups[point]
+				if GameData.POTION_RECIPE.has(id):
+					check(_collect_at(game, id, point), "clear rewards give " + id)
 		if floor_number != 3:
 			var before: int = game.inventory.blood_beads
 			game.player.position = ArenaLayout.ALTAR_POSITION
@@ -858,7 +918,7 @@ func _test_full_run(locale: String, checkpoints: bool) -> void:
 			var potions: int = material_counts.get("POTION", 0) + 1
 			check(game.inventory.count("POTION") == potions, "the crafted potion restores")
 			for id in GameData.POTION_RECIPE:
-				check(game.inventory.count(id) == material_counts[id] - GameData.POTION_RECIPE[id], "craft consumption restores for " + id)
+				check(game.inventory.count(id) == material_counts.get(id, 0) - GameData.POTION_RECIPE[id], "craft consumption restores for " + id)
 			var run: RunSave = game.saves
 			var malformed: Dictionary = run.load_latest().data
 			malformed.phase = "invalid"

@@ -647,12 +647,6 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("next") or event.is_action_pressed("interact"):
 			get_viewport().set_input_as_handled()
 			_advance_dialogue()
-		elif event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
-			get_viewport().set_input_as_handled()
-			if dialogue_line > 0:
-				dialogue_line -= 1
-				_refresh_dialogue()
-				dialogue_progressed.emit(dialogue_line)
 		return
 	if top == null and boon_panel.visible:
 		if event.is_action_pressed("next"):
@@ -824,7 +818,9 @@ func _boon_comparison(id: String, levels: Dictionary) -> String:
 		match key:
 			"interval_scale":
 				var weapon := _boon_inventory.current_weapon()
-				changes.append("%.2f → %.2f s" % [PlayerStats.attack_interval(weapon, before), PlayerStats.attack_interval(weapon, after)])
+				var before_interval := "%.2f" % PlayerStats.attack_interval(weapon, before)
+				var after_interval: String = loc.text("UI_INTERVAL_VALUE", {"time": "%.2f" % PlayerStats.attack_interval(weapon, after)})
+				changes.append("%s → %s" % [before_interval, after_interval])
 			"critical":
 				changes.append("%.0f%% → %.0f%%" % [before.critical * 100, after.critical * 100])
 			"critical_multiplier":

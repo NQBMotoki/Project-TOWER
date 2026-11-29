@@ -2,7 +2,7 @@
 
 十层俯视角动作 Roguelite，使用 Godot 4.7.2 / GDScript。玩家在塔前装备武器，进塔战斗、搜集和魔化，击败塔顶领主后亲手触摸水晶。界面与文稿支持简体中文和美式英语。
 
-当前开发预览版本为 **0.5.0**，对应 Git 标签 `0.5.0`。开发基线为 `0.4.0`（`bdfa33d`）。[GitHub Releases](https://github.com/NQBMotoki/Project-TOWER/releases)
+当前开发预览版本为 **0.5.1**，对应 Git 标签 `0.5.1`。开发基线为 `0.5.0`（`a8ad341`）。[GitHub Releases](https://github.com/NQBMotoki/Project-TOWER/releases)
 
 ## 启动与操作
 

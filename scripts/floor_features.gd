@@ -12,7 +12,7 @@ const SummitCrystal = preload("res://scripts/summit_crystal.gd")
 const Lighting = preload("res://scripts/tower_lighting.gd")
 const GATE_RECT := Rect2(-96, -98, 192, 128)
 const EditionArt = preload("res://data/edition_art.gd")
-const GROUND_POINTS := [
+const LEGACY_GROUND_POINTS := [
 	Vector2(640, 500), Vector2(640, 205), Vector2(310, 383), Vector2(485, 225),
 	Vector2(800, 225), Vector2(240, 446), Vector2(395, 420), Vector2(322, 445),
 	Vector2(895, 350),
@@ -136,11 +136,13 @@ func set_crystal_boss_glint(active: bool, animated: bool) -> void:
 	if _crystal != null:
 		_crystal.set_boss_glint(active, animated)
 
-static func _generate(arena_layout: ArenaLayout, number: int, run_seed: int) -> Dictionary:
+static func _generate(arena_layout: ArenaLayout, number: int, run_seed: int, legacy_grounds := false) -> Dictionary:
+	if number <= 0 and not legacy_grounds:
+		return {"pots": [], "plates": []}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, WorldData.ID, number])
 	var available: Array[Vector2] = []
-	var reserved := GROUND_POINTS if number == 0 else arena_layout.reserved_points
+	var reserved: Array = LEGACY_GROUND_POINTS if legacy_grounds else arena_layout.reserved_points
 	for row in range(5):
 		for column in range(9):
 			var point := Vector2(218 + column * 105, 168 + row * 98)
@@ -299,6 +301,10 @@ static func fresh_snapshot(arena_layout: ArenaLayout, number: int, run_seed: int
 
 static func validate_snapshot(data: Variant, arena_layout: ArenaLayout, number: int, run_seed: int) -> bool:
 	var generated := _generate(arena_layout, number, run_seed)
+	return _valid_snapshot(data, generated.pots, generated.plates, arena_layout)
+
+static func validate_legacy_grounds(data: Variant, arena_layout: ArenaLayout, run_seed: int) -> bool:
+	var generated := _generate(arena_layout, 0, run_seed, true)
 	return _valid_snapshot(data, generated.pots, generated.plates, arena_layout)
 
 static func _valid_snapshot(data: Variant, pot_entries: Array, plate_entries: Array, arena_layout: ArenaLayout) -> bool:

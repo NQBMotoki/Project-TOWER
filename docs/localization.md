@@ -1,6 +1,6 @@
 # Project TOWER 本地化规范
 
-文稿对应版本 0.5.0 · Godot 4.7.2
+文稿对应版本 0.5.1 · Godot 4.7.2
 
 [场景文本工作簿](../data/design/localization.xlsx)是可编辑原表，[双语 CSV](../localization/game.csv) 是游戏运行用的导出表。简体中文（`zh_CN`）是源文，美式英语（`en_US`）是译文。Engineer 接入字符串及变量，双语负责人确认用词和两列正文，QA 在对应构建中验证显示和交互。书写语气、人物声纹与文体标准见[文本书写指导](writing-guide.md)。
 

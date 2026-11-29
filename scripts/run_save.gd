@@ -123,7 +123,13 @@ static func prepare_resume(data: Variant, floors: Array[FloorDefinition]) -> Dic
 	if data.has("dialogue_line") and (phase not in ["dialogue", "aftermath"] or not data.dialogue_line is int
 			or data.dialogue_line < 0 or data.dialogue_line >= line_count):
 		return {}
-	if not _nonnegative(data.get("transition")) or data.transition > Cinematics.duration(phase, data.floor, floors.size()):
+	if not _nonnegative(data.get("transition")):
+		return {}
+	if phase == "grounds" and data.transition > 0.0 and data.transition <= Cinematics.OPENING_TIME:
+		# Skipping the opening previously carried its remaining time into the camp.
+		data = data.duplicate()
+		data.transition = 0.0
+	elif data.transition > Cinematics.duration(phase, data.floor, floors.size()):
 		return {}
 	if not data.get("layouts") is Array or data.layouts.size() != floors.size():
 		return {}
@@ -156,7 +162,12 @@ static func prepare_resume(data: Variant, floors: Array[FloorDefinition]) -> Dic
 	if not _valid_player(data.get("player"), layout, inventory) or not _valid_ground(data.get("ground"), layout, inventory.owned):
 		return {}
 	if not FloorFeatures.validate_snapshot(data.get("features"), layout, data.floor, data.seed):
-		return {}
+		if not on_grounds or not FloorFeatures.validate_legacy_grounds(data.get("features"), layout, data.seed):
+			return {}
+		# Older tower grounds had generated pots and arrow plates. Preserve the
+		# player's progress and pickups while restoring the new camp layout.
+		data = data.duplicate()
+		data.features = FloorFeatures.fresh_snapshot(layout, 0, data.seed)
 	var floor: FloorDefinition = null if on_grounds else floors[floor_index]
 	if not _valid_phase(data, floor, data.floor == floors.size(), inventory):
 		return {}

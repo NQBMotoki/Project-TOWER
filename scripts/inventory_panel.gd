@@ -102,7 +102,7 @@ func setup(interface: CanvasLayer, service: Node) -> void:
 	picture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(picture)
-	detail_title = ui._label(self, Vector2(DETAIL_X, 152), Vector2(DETAIL_WIDTH, 65), 25, ui.INK, HORIZONTAL_ALIGNMENT_LEFT, true)
+	detail_title = ui._label(self, Vector2(DETAIL_X, 152), Vector2(DETAIL_WIDTH, 76), 25, ui.INK, HORIZONTAL_ALIGNMENT_LEFT, true)
 	detail = RichTextLabel.new()
 	detail.name = "Details"
 	detail.position = Vector2(DETAIL_X, 258)
@@ -114,7 +114,7 @@ func setup(interface: CanvasLayer, service: Node) -> void:
 	comparison = GridContainer.new()
 	comparison.name = "StatComparison"
 	comparison.columns = 3
-	comparison.position = Vector2(DETAIL_X, 318)
+	comparison.position = Vector2(DETAIL_X, 340)
 	comparison.add_theme_constant_override("h_separation", 7)
 	comparison.add_theme_constant_override("v_separation", 0)
 	comparison.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -293,19 +293,36 @@ func _show_item(from_codex: bool) -> void:
 		return
 	_set_entry_heading(_item_name(selected), selected)
 	var stats_item := GameData.upgrade(selected)
-	var values := {"value": int(GameData.POTION_HEAL)} if selected == "POTION" else {}
+	var potion_heal := roundi(hero.stats.potion_heal) if not from_codex and is_instance_valid(hero) else int(GameData.POTION_HEAL)
+	var values := {"value": potion_heal} if selected == "POTION" else {}
 	if not stats_item.is_empty():
 		values["value"] = GameData.effect_value(stats_item)
-	detail.text = loc.text(GameData.description_key(selected), values)
 	var weapon: Dictionary = PlayerStats.WEAPONS.get(selected, {})
+	var weapon_line := ""
 	if not weapon.is_empty():
 		var range_name: String = loc.text("UI_ATTACK_%s" % weapon.range_type.to_upper())
 		var damage_name: String = loc.text("UI_DAMAGE_%s" % weapon.damage_type.to_upper())
-		detail.text += "\n\n" + loc.text("UI_WEAPON_TYPES", {"range": range_name, "damage": damage_name})
+		weapon_line = loc.text("UI_WEAPON_TYPES", {"range": range_name, "damage": damage_name})
+	var desc_text: String = loc.text(GameData.description_key(selected), values)
+	var effect_text := ""
 	if not stats_item.is_empty():
 		var effect := "ITEM_%s_EFFECT" % selected
 		if GameData.description_key(selected) != effect:
-			detail.text += "\n\n" + loc.text(effect, values)
+			effect_text = loc.text(effect, values)
+	var parts: Array[String] = []
+	if not from_codex and not GameData.slot_for(selected).is_empty():
+		if not effect_text.is_empty():
+			parts.append(effect_text)
+		if not weapon_line.is_empty():
+			parts.append(weapon_line)
+		parts.append(desc_text)
+	else:
+		parts.append(desc_text)
+		if not weapon_line.is_empty():
+			parts.append(weapon_line)
+		if not effect_text.is_empty():
+			parts.append(effect_text)
+	detail.text = "\n\n".join(parts)
 	if GameData.is_book(selected):
 		annotation.text = loc.text("UI_BOOK_READ") if _has_read(selected) else ""
 		_set_action("read", "UI_READ")
@@ -347,13 +364,13 @@ func _show_equipment_comparison() -> void:
 		if not is_zero_approx(diff):
 			match stat:
 				"critical": change = "%+.0f%%" % (diff * 100.0)
-				"lifesteal": change = "%+.0f HP" % diff
+				"lifesteal": change = ("%+.0fHP" if loc.locale == "zh_CN" else "%+.0f HP") % diff
 				"speed": change = loc.text("UI_SPEED_VALUE", {"speed": "%+.1f" % diff})
 				_: change = "%+.1f" % diff
 		_comparison_row(_stat_name(stat), _stat_value(stat, before), change, _change_color(diff))
 	_compare_intervals("START_SWORD", "UI_STAT_MELEE_INTERVAL", current, next, candidate.get("weapon", ""))
 	_compare_intervals("START_STAFF", "UI_STAT_MAGIC_INTERVAL", current, next, candidate.get("weapon", ""))
-	detail.size.y = 58.0
+	detail.size.y = 74.0
 	action.position.y = 554.0
 	comparison.show()
 
@@ -425,6 +442,8 @@ func _show_corruption() -> void:
 		detail.text += _stat_preview(_stat_value(selected, current[selected]), _stat_value(selected, preview[selected]))
 	if at_limit:
 		annotation.text = loc.text("UI_CORRUPTION_MAX")
+	elif not magic_allowed:
+		annotation.text = loc.text("UI_CORRUPTION_COMBAT")
 	elif inventory.blood_beads == 0:
 		annotation.text = loc.text("UI_CORRUPTION_EMPTY")
 	_set_action("enhance", "UI_CORRUPTION_CONFIRM", magic_allowed and inventory.can_enhance(selected))
@@ -444,7 +463,7 @@ func _interval_value(value: String) -> String:
 func _stat_value(stat: String, value: float) -> String:
 	match stat:
 		"critical": return "%d%%" % roundi(value * 100.0)
-		"lifesteal": return "%d HP" % roundi(value)
+		"lifesteal": return ("%dHP" if loc.locale == "zh_CN" else "%d HP") % roundi(value)
 		"speed": return loc.text("UI_SPEED_VALUE", {"speed": "%.1f" % value})
 		_: return str(roundi(value))
 
@@ -488,7 +507,8 @@ func _show_recipe() -> void:
 		row.add_child(icon)
 		if current < need:
 			missing.append(item)
-	detail.text = loc.text("ITEM_POTION_EFFECT", {"value": int(GameData.POTION_HEAL)})
+	var craft_heal := roundi(hero.stats.potion_heal) if is_instance_valid(hero) else int(GameData.POTION_HEAL)
+	detail.text = loc.text("ITEM_POTION_EFFECT", {"value": craft_heal})
 	detail.text += "\n\n" + loc.text("UI_CRAFT_YIELD", {"count": inventory.count("POTION")})
 	if not missing.is_empty():
 		annotation.text = loc.text("UI_CRAFT_MISSING", {"items": " · ".join(missing)})

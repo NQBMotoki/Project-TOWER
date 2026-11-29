@@ -83,6 +83,7 @@ var _focused_pickup_key := ""
 var _stair_offer: Array[String] = []
 var _defeated_lord_position := ArenaLayout.LORD_INTRO_POSITION
 var _crystal_touch_origin := Vector2.ZERO
+var _crystal_lure_delay := -1.0
 var _lord_animation: Tween
 var _lord_intro_pan: Tween
 var _aftermath_camera_zoom := Vector2.ONE
@@ -159,6 +160,13 @@ func _process(delta: float) -> void:
 			_finish_ghost()
 	if state in PLAY_STATES and not is_instance_valid(ghost):
 		_update_world_interactions()
+	if state == State.SAFE and floor_number == floors.size() and _crystal_lure_delay > 0.0:
+		_crystal_lure_delay -= delta
+		if _crystal_lure_delay <= 0.0:
+			_crystal_lure_delay = -1.0
+			if not shown_barks.has("BARK_F10_CRYSTAL_LURE"):
+				sound.play_at("crystal_rumble", ArenaLayout.EXIT_POSITION)
+				_trigger_bark_once("BARK_F10_CRYSTAL_LURE", 6.5)
 	_update_hud()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -305,6 +313,7 @@ func _interact() -> void:
 				ui.notify("UI_PEARL_ABSORBED", {"count": inventory.blood_beads}, 2.5)
 				_save_run()
 		"crystal":
+			_crystal_lure_delay = -1.0
 			_crystal_touch_origin = player.position
 			_enter_transition(State.ENDING)
 			_save_run()
@@ -392,8 +401,7 @@ func _update_ghost_reaction() -> void:
 	if away.is_zero_approx():
 		away = Vector2.DOWN
 	player.position = player.layout.move_actor(_ghost_origin, away * (17.0 * reaction), ArenaLayout.PLAYER_FOOT_RADIUS)
-	var look_at: Vector2 = ghost.look_target()
-	player.set_cinematic_pose(player.position.direction_to(look_at), Vector2.ZERO,
+	player.set_cinematic_pose(ghost.player_look_direction(player.global_position), Vector2.ZERO,
 		smoothstep(0.0, 1.12, ghost.elapsed) if ghost.elapsed < 1.12 else -1.0)
 
 func _finish_ghost() -> void:
@@ -582,6 +590,7 @@ func _update_ending(time: float, previous: float) -> void:
 			sound.clear_environment()
 
 func _finish_transition() -> void:
+	transition_remaining = 0.0
 	match state:
 		State.OPENING:
 			sound.set_quiet(false)
@@ -762,10 +771,10 @@ func _enter_combat() -> void:
 	sound.set_floor_music(floor_number)
 	ui.show_hud()
 	if _next_wave == 0:
-		if floor_number == 2 and inventory.boon_history.has(2):
-			_trigger_bark_once("BARK_CORRUPTION_FIRST")
-		elif floor_number == 3:
+		if floor_number == 1:
 			_trigger_bark_once("BARK_GROUNDS_ENTER")
+		elif floor_number == 2 and inventory.boon_history.has(2):
+			_trigger_bark_once("BARK_CORRUPTION_FIRST")
 	floor_manager.start_floor(current_floor, player, actors, _next_wave, hash([seed, floor_number]))
 	if not _wave_drops.is_empty():
 		floor_manager.wait_for_wave = 0.0
@@ -828,6 +837,10 @@ func _enter_safe() -> void:
 	features.enabled = true
 	features.set_landmark_state(true, pearl_available)
 	_crystal_state("ready")
+	if floor_number == floors.size() and not shown_barks.has("BARK_F10_CRYSTAL_LURE"):
+		_crystal_lure_delay = 2.0
+	else:
+		_crystal_lure_delay = -1.0
 	sound.set_floor_music(floor_number)
 	sound.set_quiet()
 	sound.set_altar_active(pearl_available)
@@ -868,6 +881,7 @@ func _add_pickup(id: String, position: Vector2) -> void:
 				return
 	var node := PickupScene.instantiate()
 	node.item_id = id
+	node.upright = floor_number == 0 and id in GameData.STARTERS.values()
 	node.position = position
 	pickups.add_child(node)
 
@@ -951,7 +965,12 @@ func _update_hud() -> void:
 	var hint := ""
 	var nearby := ""
 	if state == State.GROUNDS:
-		hint = loc.text("UI_GROUND_READY" if inventory.has_weapon() else "UI_GROUND_GOAL")
+		if inventory.has_weapon():
+			hint = loc.text("UI_GROUND_READY")
+		elif _owns_any_weapon():
+			hint = loc.text("UI_GROUND_EQUIP_WEAPON")
+		else:
+			hint = loc.text("UI_GROUND_GOAL")
 	elif state == State.SAFE:
 		if floor_number == floors.size():
 			hint = loc.text("UI_EXIT_OPEN")
@@ -1056,7 +1075,16 @@ func _clear_children(parent: Node) -> void:
 		parent.remove_child(node)
 		node.queue_free()
 
+func _owns_any_weapon() -> bool:
+	if inventory == null:
+		return false
+	for id in inventory.owned:
+		if GameData.slot_for(id) == "weapon":
+			return true
+	return false
+
 func _clear_world() -> void:
+	_crystal_lure_delay = -1.0
 	shown_barks.clear()
 	ui.clear_bark()
 	_stop_lord_intro_pan()
