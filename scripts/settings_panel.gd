@@ -15,6 +15,7 @@ var capture_hint: Label
 var reset: Button
 var back: Button
 var sound_test: Button
+var version_label: Label
 var action_labels: Dictionary = {}
 var action_buttons: Dictionary = {}
 var volume_labels: Dictionary = {}
@@ -71,6 +72,8 @@ func setup(interface: CanvasLayer, service: Node) -> void:
 		loc.reset_bindings())
 	back = ui._button(self, "Back", Rect2(251, 599, 153, 41))
 	back.pressed.connect(func(): ui.close_requested.emit())
+	version_label = ui._label(self, Vector2(416, 608), Vector2(350, 24), 13, ui.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	version_label.name = "VersionLabel"
 	refresh()
 
 func _segmented(first: Button, second: Button) -> void:
@@ -128,6 +131,8 @@ func refresh() -> void:
 	capture_hint.text = loc.text(hint_key, hint_values) if not hint_key.is_empty() else ""
 	reset.text = loc.text("UI_BIND_RESET")
 	back.text = loc.text("UI_BACK")
+	var version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+	version_label.text = "Project TOWER v%s" % version if not version.is_empty() else ""
 
 func _update_volume_labels() -> void:
 	volume_values.master.text = "%d%%" % roundi(loc.master_volume * 100.0)

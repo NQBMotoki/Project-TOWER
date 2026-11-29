@@ -2,7 +2,7 @@
 
 十层俯视角动作 Roguelite，使用 Godot 4.7.2 / GDScript。玩家在塔前装备武器，进塔战斗、搜集和魔化，击败塔顶领主后亲手触摸水晶。界面与文稿支持简体中文和美式英语。
 
-当前开发预览版本为 **0.5.1**，对应 Git 标签 `0.5.1`。开发基线为 `0.5.0`（`a8ad341`）。[GitHub Releases](https://github.com/NQBMotoki/Project-TOWER/releases)
+当前正式版本为 **1.0.0**，对应 Git 标签 `1.0.0`。候选基线为 `0.5.1`（`a801bd8`）。[GitHub Releases](https://github.com/NQBMotoki/Project-TOWER/releases)
 
 ## 启动与操作
 
@@ -40,6 +40,16 @@ godot --path .
 
 排期、QA、模块细则与交付材料通过团队在线目录维护。本地归档与待同步稿位于项目旁的 `Project-TOWER-Notes`。[在线文档目录](https://docs.qq.com/sheet/DT2t0WEdBd3RGcFFz?tab=BB08J2)
 
+## 渲染驱动与系统兼容性
+
+- **Windows（推荐）**：支持 Windows 10 / 11（x86_64）。下载 `ProjectTOWER-1.0.0-win-x86_64.zip` 解压后，保持 `ProjectTOWER.exe` 与 `ProjectTOWER.pck` 位于同一目录，直接双击 `ProjectTOWER.exe` 即可运行。
+- **渲染驱动说明**：游戏使用 Godot 4.7 `Forward Plus` 渲染器，Windows 默认采用 **Direct3D 12 (`d3d12`)** 驱动，需显卡及驱动支持 Direct3D 12。若在较老硬件或驱动环境下出现无法启动、黑屏或闪退，请先更新显卡驱动，或尝试改用 Vulkan 后端启动：
+  ```bat
+  ProjectTOWER.exe --rendering-driver vulkan
+  ```
+  也可为 `ProjectTOWER.exe` 创建快捷方式，在“目标”末尾追加 `--rendering-driver vulkan`。
+- **macOS**：提供 Apple Silicon / Intel 通用包（`ProjectTOWER-1.0.0-macOS-universal.zip`），默认使用 Metal 驱动与临时签名（未公证）。如系统 Gatekeeper 拦截首次打开，可在“系统设置 → 隐私与安全性”中允许运行。
+
 ## 验证与导出
 
 从项目根目录导入资源，然后运行回归。日常开发可用普通回归。候选包用 `--candidate` 检查遗留占位文案。
@@ -60,10 +70,22 @@ python3 tools/import_localization.py --candidate --check
 ```sh
 mkdir -p builds/windows
 godot --headless --path . --export-release "Windows Desktop" builds/windows/ProjectTOWER.exe
-godot --headless --path . --export-release "macOS" builds/ProjectTOWER-macOS.zip
+godot --headless --path . --export-release "macOS" builds/ProjectTOWER-1.0.0-macOS-universal.zip
 ```
 
-Windows 的 `.exe` 与 `.pck` 放在同一目录。macOS 预设使用临时签名，交付前记录公证状态与目标设备的启动结果。主角八向逐帧移动，怪物依体型与招式选帧。战斗主题在清场时收束，祭坛和火源按游戏内位置发声。角色与场景图集、音乐和音效的制作来源见[资产交接](docs/asset-handoff.md)。随包附 Noto Sans SC 的 [SIL Open Font License 1.1](assets/fonts/OFL.txt)。构建产物放在 `builds/`，QA 对实际候选包记录启动、操作、通关与听感。
+或直接运行打包脚本一键导出 Release 包、整理 Windows 解压即玩目录并生成 `SHA256SUMS.txt`：
+
+```sh
+python3 tools/package_release.py
+```
+
+交付命名规范：
+
+- Windows：`builds/ProjectTOWER-1.0.0-win-x86_64.zip`（解压后包含 `ProjectTOWER.exe`、`ProjectTOWER.pck` 和 `README-WIN.txt`）
+- macOS：`builds/ProjectTOWER-1.0.0-macOS-universal.zip`
+- 校验清单：`builds/SHA256SUMS.txt`
+
+Windows 的 `.exe` 与 `.pck` 放在同一目录。macOS 预设使用临时签名，交付前记录公证状态与目标设备的启动结果。主角八向逐帧移动，怪物依体型与招式选帧。战斗主题在清场时收束，祭坛和火源按游戏内位置发声。角色与场景图集、音乐和音效的制作来源见[资产交接](docs/asset-handoff.md)。两平台的 ZIP 均附项目许可、Godot 及其依赖的版权告知、Noto Sans SC 的 [SIL Open Font License 1.1](assets/fonts/OFL.txt)。构建产物放在 `builds/`，QA 对实际候选包记录启动、操作、通关与听感。
 
 ## 许可
 

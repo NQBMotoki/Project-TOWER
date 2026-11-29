@@ -47,6 +47,9 @@ func _change_settings(game: Node2D) -> void:
 	ui.menu_settings.pressed.emit()
 	var options: Control = ui.settings
 	_check(ui.top_overlay() == options, "Main menu opens settings")
+	var expected_version := "Project TOWER v%s" % str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+	_check(options.version_label.text == expected_version, "Settings footer displays the project version")
+	_check(options.version_label.get_combined_minimum_size().x <= options.version_label.size.x, "Version label fits within footer space")
 	options.language_en.pressed.emit()
 	_check(ui.menu_settings.text == game.loc.translations.en_US.get_message("UI_SETTINGS"), "English refreshes the background menu")
 	_check(options.language_label.text == "Language" and options.language_zh.text == "Simplified Chinese"
