@@ -101,7 +101,7 @@ func _physics_process(delta: float) -> void:
 			speed_bonus += stats.aftercast_speed
 		if boon_triggers.get("step_speed", 0.0) > 0.0:
 			speed_bonus += 0.05 + 0.04 * boon_levels.get("AFTERSTEP", 0)
-		global_position = layout.move_actor(global_position, movement * speed * (1.0 + speed_bonus) * delta, ArenaLayout.PLAYER_RADIUS)
+		global_position = layout.move_actor(global_position, movement * speed * (1.0 + speed_bonus) * delta, ArenaLayout.PLAYER_FOOT_RADIUS)
 		var cursor := get_global_mouse_position() - global_position
 		if cursor.length_squared() > 16.0:
 			aim = cursor.normalized()

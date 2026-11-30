@@ -119,11 +119,17 @@ static func prepare_resume(data: Variant, floors: Array[FloorDefinition]) -> Dic
 	if data.has("ghost_time") and (phase != "grounds" or data.ghost_seen
 			or not _nonnegative(data.ghost_time) or data.ghost_time >= Cinematics.KNIGHT_TIME):
 		return {}
-	var line_count := Cinematics.LORD_DEFEATED.size() if phase == "aftermath" else Cinematics.LORD_DIALOGUE.size()
+	var line_count := Cinematics.LORD_DEFEATED.size() if phase == "aftermath" else Cinematics.intro_dialogue(data.floor, floors.size()).size()
 	if data.has("dialogue_line") and (phase not in ["dialogue", "aftermath"] or not data.dialogue_line is int
 			or data.dialogue_line < 0 or data.dialogue_line >= line_count):
 		return {}
-	if not _nonnegative(data.get("transition")) or data.transition > Cinematics.duration(phase, data.floor, floors.size()):
+	if not _nonnegative(data.get("transition")):
+		return {}
+	if phase == "grounds" and data.transition > 0.0 and data.transition <= Cinematics.OPENING_TIME:
+		# Skipping the opening previously carried its remaining time into the camp.
+		data = data.duplicate()
+		data.transition = 0.0
+	elif data.transition > Cinematics.duration(phase, data.floor, floors.size()):
 		return {}
 	if not data.get("layouts") is Array or data.layouts.size() != floors.size():
 		return {}
@@ -151,12 +157,17 @@ static func prepare_resume(data: Variant, floors: Array[FloorDefinition]) -> Dic
 		if not layout.is_walkable(data.defeated_lord, 0.0):
 			return {}
 	if data.has("crystal_origin") and (phase != "ending" or not data.crystal_origin is Vector2
-			or not layout.is_walkable(data.crystal_origin, ArenaLayout.PLAYER_RADIUS)):
+			or not layout.is_walkable(data.crystal_origin, ArenaLayout.PLAYER_FOOT_RADIUS)):
 		return {}
 	if not _valid_player(data.get("player"), layout, inventory) or not _valid_ground(data.get("ground"), layout, inventory.owned):
 		return {}
 	if not FloorFeatures.validate_snapshot(data.get("features"), layout, data.floor, data.seed):
-		return {}
+		if not on_grounds or not FloorFeatures.validate_legacy_grounds(data.get("features"), layout, data.seed):
+			return {}
+		# Older tower grounds had generated pots and arrow plates. Preserve the
+		# player's progress and pickups while restoring the new camp layout.
+		data = data.duplicate()
+		data.features = FloorFeatures.fresh_snapshot(layout, 0, data.seed)
 	var floor: FloorDefinition = null if on_grounds else floors[floor_index]
 	if not _valid_phase(data, floor, data.floor == floors.size(), inventory):
 		return {}
@@ -190,7 +201,7 @@ static func _nonnegative(value: Variant) -> bool:
 static func _valid_player(hero: Variant, layout: ArenaLayout, inventory: RunInventory) -> bool:
 	if not hero is Dictionary or not hero.get("position") is Vector2 or not hero.get("aim") is Vector2 or not hero.get("swing_direction") is Vector2:
 		return false
-	if not layout.is_walkable(hero.position, ArenaLayout.PLAYER_RADIUS) or not hero.aim.is_finite() or not hero.swing_direction.is_finite():
+	if not layout.is_walkable(hero.position, ArenaLayout.PLAYER_FOOT_RADIUS) or not hero.aim.is_finite() or not hero.swing_direction.is_finite():
 		return false
 	var hp_limit: float = PlayerStats.calculate(inventory.equipped, inventory.corruption, inventory.boon_levels()).max_hp
 	if not _nonnegative(hero.get("hp")) or hero.hp <= 0.0 or hero.hp > hp_limit:
@@ -236,7 +247,9 @@ static func _valid_ground(ground: Variant, layout: ArenaLayout, owned: Array[Str
 static func _valid_phase(data: Dictionary, floor: FloorDefinition, top_floor: bool, inventory: RunInventory) -> bool:
 	if data.phase in ["opening", "transition", "ending"] and data.transition <= 0.0:
 		return false
-	if data.phase in ["dialogue", "ending", "aftermath"] and not top_floor:
+	if data.phase in ["ending", "aftermath"] and not top_floor:
+		return false
+	if data.phase == "dialogue" and not top_floor and not Cinematics.FLOOR_DIALOGUE.has(data.floor):
 		return false
 	if data.lord_introduced != (top_floor and data.phase in ["combat", "safe", "ending", "aftermath"]):
 		return false

@@ -22,6 +22,9 @@ const INLAYS := {
 	1: ["threshold_01", Vector2(640, 168)], 2: ["drain_02", Vector2(652, 300)],
 	8: ["fixture_08", Vector2(640, 258)], 10: ["fixture_10", Vector2(640, 287)],
 }
+# Bounds of the engraved crown inside fixture_10, excluding the surrounding ring.
+const ROYAL_SEAL_REGION := Rect2(45, 24, 60, 39)
+const ROYAL_SEAL_TINT := Color(1.48, 1.37, 1.54, 0.74)
 const CORRUPTION_MARKS := [Vector2(374, 257), Vector2(856, 274),
 	Vector2(1042, 361), Vector2(514, 493), Vector2(771, 529)]
 
@@ -34,6 +37,7 @@ var _floor_uv := PackedVector2Array()
 var _upgrade_uv := PackedVector2Array()
 var _wall_texture: Texture2D
 var _lighting: Lighting
+var _royal_seal_lit := false
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -67,10 +71,17 @@ func _ready() -> void:
 				_tiles.append({"polygon": clipped[0], "tile": tile})
 
 func setup_lighting(floor: int, room_layout: ArenaLayout) -> void:
+	set_royal_seal_lit(false)
 	_lighting.configure(floor, room_layout, fire_positions(), high_quality)
 
 func clear_lighting() -> void:
+	set_royal_seal_lit(false)
 	_lighting.clear()
+
+func set_royal_seal_lit(value: bool) -> void:
+	if _royal_seal_lit != value:
+		_royal_seal_lit = value
+		queue_redraw()
 
 func set_lighting_quality(high: bool) -> void:
 	high_quality = high
@@ -134,7 +145,11 @@ func _draw_inlay() -> void:
 	var texture := UpgradeArt.prop(entry[0])
 	if texture != null:
 		var point: Vector2 = entry[1]
-		draw_texture_rect(texture, Rect2(point - texture.get_size() / 2, texture.get_size()), false)
+		var corner := point - texture.get_size() / 2.0
+		draw_texture_rect(texture, Rect2(corner, texture.get_size()), false)
+		if floor_number == 10 and _royal_seal_lit:
+			var etched_crown := Rect2(corner + ROYAL_SEAL_REGION.position, ROYAL_SEAL_REGION.size)
+			draw_texture_rect_region(texture, etched_crown, ROYAL_SEAL_REGION, ROYAL_SEAL_TINT)
 
 func _draw_stone_tiles(tint: Color) -> void:
 	for index in _tiles.size():

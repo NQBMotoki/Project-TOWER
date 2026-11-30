@@ -6,9 +6,13 @@ const STATE_ENERGY := {"dormant": 0.40, "ready": 0.66, "activated": 1.02}
 const STATE_OPACITY := {"dormant": 0.50, "ready": 0.77, "activated": 1.0}
 const BASE_RECT := Rect2(-35, -11, 70, 33)
 const CRYSTAL_RECT := Rect2(-30, -68, 61, 76)
+const BOSS_GLINT_DURATION := 0.9
+const BOSS_GLINT_TINT := Color("b6a8df")
 
 var state := "dormant"
 var _clock := 0.0
+var _boss_glint_remaining := 0.0
+var _boss_glint_animated := true
 var _light: PointLight2D
 var _emission: Node2D
 var _base: Texture2D
@@ -31,9 +35,28 @@ func _ready() -> void:
 func set_state(value: String) -> void:
 	if STATE_ENERGY.has(value):
 		state = value
+		set_boss_glint(false, false)
+
+func set_boss_glint(active: bool, animated: bool) -> void:
+	var remaining := BOSS_GLINT_DURATION if active and state == "dormant" else 0.0
+	if _boss_glint_remaining == remaining and _boss_glint_animated == animated:
+		return
+	_boss_glint_remaining = remaining
+	_boss_glint_animated = animated
+	if _emission != null:
+		_emission.queue_redraw()
+
+func _boss_glint_strength() -> float:
+	if _boss_glint_remaining <= 0.0:
+		return 0.0
+	if not _boss_glint_animated:
+		return 0.38
+	var age := BOSS_GLINT_DURATION - _boss_glint_remaining
+	return smoothstep(0.0, 0.19, age) * (1.0 - smoothstep(0.30, BOSS_GLINT_DURATION, age))
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_boss_glint_remaining = maxf(0.0, _boss_glint_remaining - delta)
 	var glow: float = STATE_ENERGY[state]
 	_light.energy = lerpf(_light.energy, glow * (1.0 + 0.08 * sin(_clock * 2.0)), minf(delta * 5.0, 1.0))
 	_emission.queue_redraw()
@@ -52,6 +75,9 @@ func _draw_emission() -> void:
 	var opacity: float = STATE_OPACITY[state]
 	if _glow != null:
 		_emission.draw_texture_rect(_glow, CRYSTAL_RECT, false, Color(1, 1, 1, opacity * (0.90 + 0.10 * sin(_clock * 2.9))))
+		var glint := _boss_glint_strength()
+		if glint > 0.0:
+			_emission.draw_texture_rect(_glow, CRYSTAL_RECT, false, Color(BOSS_GLINT_TINT, glint * 0.25))
 	for index in range(7):
 		var rise := fposmod(_clock * 0.34 + index * 0.31, 1.0)
 		var x := sin(_clock * 1.6 + index * 2.41) * (8.0 + rise * 24.0)

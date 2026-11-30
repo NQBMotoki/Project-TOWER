@@ -9,6 +9,9 @@ var reveal := 0.0
 var destination := -1
 var travel := 0.0
 
+func map_right_edge() -> float:
+	return position.x + MAP_RECT.end.x
+
 func show_at(progress: float, target_floor := -1, marker_progress := 0.0) -> void:
 	reveal = progress
 	destination = target_floor

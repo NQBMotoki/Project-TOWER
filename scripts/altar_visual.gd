@@ -3,6 +3,8 @@ extends Node2D
 const Art = preload("res://data/upgrade_art.gd")
 const Lighting = preload("res://scripts/tower_lighting.gd")
 const STONE_RECT := Rect2(-45, -49, 90, 85)
+const BOWL_CENTER := Vector2(0, -34)
+const BEAD_SIZE := Vector2(24, 24)
 
 var stone_texture: Texture2D
 var bead_texture: Texture2D
@@ -24,13 +26,13 @@ func _ready() -> void:
 		add_child(_runes)
 	_bead = Sprite2D.new()
 	_bead.texture = bead_texture
-	_bead.position = Vector2(0, -25)
+	_bead.position = BOWL_CENTER
 	_bead.material = Lighting.unshaded()
 	if bead_texture != null:
-		_bead.scale = Vector2(26, 26) / bead_texture.get_size()
+		_bead.scale = BEAD_SIZE / bead_texture.get_size()
 	_bead.hide()
 	add_child(_bead)
-	_light = Lighting.point_light(Vector2(0, -22), Color("da5a75"), 138.0, 0.0)
+	_light = Lighting.point_light(BOWL_CENTER + Vector2(0, 3), Color("da5a75"), 138.0, 0.0)
 	add_child(_light)
 
 func set_bead(active: bool) -> void:
@@ -50,7 +52,10 @@ func _draw() -> void:
 	if stone_texture != null:
 		draw_texture_rect(stone_texture, STONE_RECT, false)
 	else:
-		draw_rect(Rect2(-34, -23, 68, 49), Color("877884"))
-		draw_rect(Rect2(-25, -15, 50, 25), Color("423044"))
+		draw_rect(Rect2(-34, -37, 68, 63), Color("877884"))
+		draw_set_transform(BOWL_CENTER, 0.0, Vector2(1.0, 0.60))
+		draw_circle(Vector2.ZERO, 24.0, Color("aa9487"))
+		draw_circle(Vector2.ZERO, 21.0, Color("423044"))
+		draw_set_transform(Vector2.ZERO)
 	if _bead.visible and _bead.texture == null:
 		draw_circle(_bead.position, 8.0, Color("ff9699"))

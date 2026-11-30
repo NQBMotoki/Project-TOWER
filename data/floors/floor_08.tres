@@ -5,6 +5,6 @@
 [resource]
 script = ExtResource("1")
 tip_key = "TIP_F8"
+entry_note_key = "NOTE_F08"
 waves = Array[PackedStringArray]([PackedStringArray("corrupted_skeleton", "corrupted_goblin", "ghost"), PackedStringArray("corrupted_slime", "corrupted_skeleton", "ghost", "corrupted_goblin")])
 obstacle_count = 7
-clear_pickups = Dictionary[Vector2, String]({Vector2(860.0, 490.0): "LORE_TRIAL"})

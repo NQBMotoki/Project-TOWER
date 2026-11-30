@@ -57,7 +57,7 @@ func _physics_process(delta: float) -> void:
 				impact = entry
 				victim = candidate
 	if not friendly and is_instance_valid(target) and target.alive:
-		var entry := _hit_fraction(old_position, next_position, target.global_position, ArenaLayout.PLAYER_RADIUS + ArenaLayout.PROJECTILE_RADIUS)
+		var entry := _hit_fraction(old_position, next_position, target.global_position, ArenaLayout.PLAYER_HIT_RADIUS + ArenaLayout.PROJECTILE_RADIUS)
 		if entry < impact and layout.has_clear_line(target.global_position, old_position.lerp(next_position, entry)):
 			impact = entry
 			victim = target

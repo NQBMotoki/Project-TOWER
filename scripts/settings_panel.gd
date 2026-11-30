@@ -15,6 +15,7 @@ var capture_hint: Label
 var reset: Button
 var back: Button
 var sound_test: Button
+var version_label: Label
 var action_labels: Dictionary = {}
 var action_buttons: Dictionary = {}
 var volume_labels: Dictionary = {}
@@ -40,18 +41,18 @@ func setup(interface: CanvasLayer, service: Node) -> void:
 	quality_low.pressed.connect(func(): loc.set_quality(false))
 	quality_high.pressed.connect(func(): loc.set_quality(true))
 	_segmented(quality_low, quality_high)
-	language_label = ui._label(self, Vector2(251, 220), Vector2(126, 34), 15, ui.INK)
-	language_zh = ui._button(self, "Chinese", Rect2(382, 220, 107, 34))
-	language_en = ui._button(self, "English", Rect2(495, 220, 91, 34))
+	language_label = ui._label(self, Vector2(251, 222), Vector2(335, 24), 15, ui.INK)
+	language_zh = ui._button(self, "Chinese", Rect2(251, 248, 174, 34))
+	language_en = ui._button(self, "English", Rect2(431, 248, 155, 34))
 	language_zh.pressed.connect(func(): loc.set_language("zh_CN"))
 	language_en.pressed.connect(func(): loc.set_language("en_US"))
 	_segmented(language_zh, language_en)
-	ui._color(self, Rect2(251, 270, 335, 1), ui.RULE)
-	ui._localize(ui._label(self, Vector2(251, 281), Vector2(306, 25), 17, ui.GOLD), "UI_SETTINGS_AUDIO")
-	_add_volume("master", 308)
-	_add_volume("effects", 364)
-	_add_volume("music", 420)
-	sound_test = ui._button(self, "SoundTest", Rect2(251, 487, 306, 35), false, "")
+	ui._color(self, Rect2(251, 296, 335, 1), ui.RULE)
+	ui._localize(ui._label(self, Vector2(251, 307), Vector2(306, 25), 17, ui.GOLD), "UI_SETTINGS_AUDIO")
+	_add_volume("master", 334)
+	_add_volume("effects", 390)
+	_add_volume("music", 446)
+	sound_test = ui._button(self, "SoundTest", Rect2(251, 513, 306, 35), false, "")
 	sound_test.pressed.connect(func(): ui.sound_preview_requested.emit())
 
 	bindings_title = ui._label(self, Vector2(655, 159), Vector2(374, 26), 17, ui.INK)
@@ -71,6 +72,8 @@ func setup(interface: CanvasLayer, service: Node) -> void:
 		loc.reset_bindings())
 	back = ui._button(self, "Back", Rect2(251, 599, 153, 41))
 	back.pressed.connect(func(): ui.close_requested.emit())
+	version_label = ui._label(self, Vector2(416, 608), Vector2(350, 24), 13, ui.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	version_label.name = "VersionLabel"
 	refresh()
 
 func _segmented(first: Button, second: Button) -> void:
@@ -128,6 +131,8 @@ func refresh() -> void:
 	capture_hint.text = loc.text(hint_key, hint_values) if not hint_key.is_empty() else ""
 	reset.text = loc.text("UI_BIND_RESET")
 	back.text = loc.text("UI_BACK")
+	var version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+	version_label.text = "Project TOWER v%s" % version if not version.is_empty() else ""
 
 func _update_volume_labels() -> void:
 	volume_values.master.text = "%d%%" % roundi(loc.master_volume * 100.0)

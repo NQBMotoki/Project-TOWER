@@ -46,6 +46,7 @@ var _elite_entrance_rest := 0.0
 var _combat := false
 var _quiet := false
 var _paused := false
+var _cinematic_paused := false
 var _duck := 0.0
 var _cue_paths := {}
 var _sounds := {}
@@ -114,16 +115,27 @@ func _set_bus_volume(index: int, level: float) -> void:
 	AudioServer.set_bus_mute(index, is_zero_approx(level))
 	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(level, 0.0001)))
 
-func set_paused(paused: bool) -> void:
+func set_paused(paused: bool, freeze_cinematic := false) -> void:
 	_paused = paused
+	var freeze := paused and freeze_cinematic
+	if freeze == _cinematic_paused:
+		return
+	_cinematic_paused = freeze
+	music_player.stream_paused = freeze
+	if _transition and _transition.is_valid():
+		_transition.set_pause_mode(Tween.TWEEN_PAUSE_STOP if freeze else Tween.TWEEN_PAUSE_BOUND)
+	if is_instance_valid(_room):
+		for source in _room.get_children():
+			source.stream_paused = freeze
 
 func set_combat(active: bool) -> void:
 	_combat = active
 	_quiet = false
 
-func set_quiet() -> void:
-	_quiet = true
-	_combat = false
+func set_quiet(active := true) -> void:
+	_quiet = active
+	if active:
+		_combat = false
 
 func _read_ogg(folder: String, key: String) -> AudioStreamOggVorbis:
 	var path := ROOT + folder + "/" + key + ".ogg"
@@ -337,13 +349,13 @@ func _effect(kind: String) -> AudioStream:
 		_sounds[kind] = takes
 	return _sounds.get(kind)
 
-func play(kind: String, preview := false) -> void:
-	_play_effect(kind, Vector2.INF, preview)
+func play(kind: String, preview := false, cinematic := false) -> void:
+	_play_effect(kind, Vector2.INF, preview, cinematic)
 
 func play_at(kind: String, where: Vector2) -> void:
 	_play_effect(kind, where, false)
 
-func _play_effect(kind: String, where: Vector2, preview: bool) -> void:
+func _play_effect(kind: String, where: Vector2, preview: bool, cinematic := false) -> void:
 	if kind == "footstep" and _floor == 0:
 		kind = "footstep_grass"
 	var danger := kind in DANGER or kind.ends_with("_warn")
@@ -351,7 +363,8 @@ func _play_effect(kind: String, where: Vector2, preview: bool) -> void:
 	for active in _voices:
 		if active.get_meta("cue") == kind and not active.is_queued_for_deletion():
 			matching += 1
-	if matching >= (3 if danger else 2):
+	# The Lord can detonate three staggered seals from different positions.
+	if matching >= (3 if danger or kind == "lord_seal_burst" else 2):
 		return
 	if kind != "trap_warn" and _voices.size() >= (24 if danger else 15):
 		return
@@ -361,7 +374,7 @@ func _play_effect(kind: String, where: Vector2, preview: bool) -> void:
 	var source = AudioStreamPlayer.new() if where == Vector2.INF else AudioStreamPlayer2D.new()
 	source.stream = clip
 	source.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
-	source.process_mode = Node.PROCESS_MODE_ALWAYS if preview else Node.PROCESS_MODE_PAUSABLE
+	source.process_mode = Node.PROCESS_MODE_ALWAYS if preview and not cinematic else Node.PROCESS_MODE_PAUSABLE
 	source.bus = PRIORITY_BUS if danger else (EFFECTS_BUS if preview else ROOM_BUS)
 	source.volume_db = LEVEL_DB.get(kind, -7.5)
 	source.set_meta("cue", kind)
@@ -393,6 +406,8 @@ func _atmospheric_event() -> void:
 	_room_ticks = _random.randf_range(8.0, 19.0)
 
 func _process(delta: float) -> void:
+	if _cinematic_paused:
+		return
 	var step := 1.0 - exp(-delta*5.0)
 	_duck = maxf(0, _duck - delta)
 	var warning_gain := clampf(_duck/.18, 0, 1)

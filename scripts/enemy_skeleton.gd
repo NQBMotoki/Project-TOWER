@@ -41,7 +41,7 @@ func _behavior(delta: float) -> void:
 		aim_at_player()
 		zone_time = config.zone_delay
 		add_hazard(player.global_position, player.global_position, config.zone_radius,
-			zone_time, 0.26, config.zone_damage)
+			zone_time, 0.26, config.zone_damage, "skeleton_zone_burst")
 		prefers_zone = false
 		sound_requested.emit("skeleton_zone_warn")
 		return

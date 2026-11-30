@@ -12,7 +12,16 @@ from tempfile import NamedTemporaryFile
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-from export_settings import MAIN_NS, ROOT, SettingsError, require, rows_after_header, workbook_rows
+from export_settings import (
+    DEFAULT_LOCALIZATION_WORKBOOK,
+    MAIN_NS,
+    ROOT,
+    SettingsError,
+    require,
+    resolve_workbook,
+    rows_after_header,
+    workbook_rows,
+)
 
 
 CSV_HEADER = ["keys", "zh_CN", "en_US", "_category", "_context", "_status"]
@@ -84,7 +93,13 @@ def write_atomic(path: Path, content: bytes) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workbook", type=Path, help="按场景分表的本地化工作簿")
+    parser.add_argument(
+        "workbook",
+        nargs="?",
+        default=None,
+        type=Path,
+        help="按场景分表的本地化工作簿；默认读取 data/design/localization.xlsx，也可用 TOWER_LOCALIZATION_WORKBOOK 覆盖",
+    )
     parser.add_argument("--output", type=Path, default=ROOT / "localization/game.csv",
                         help="输出 CSV 路径，默认写入项目的 localization/game.csv")
     parser.add_argument("--check", action="store_true", help="只检查工作簿与现有 CSV 是否一致")
@@ -92,7 +107,10 @@ def main() -> int:
     args = parser.parse_args()
     try:
         require(args.output.suffix.lower() == ".csv", str(args.output), "输出路径须使用 .csv 扩展名")
-        content, count = export_csv(args.workbook, args.candidate)
+        workbook, from_env = resolve_workbook(args.workbook, DEFAULT_LOCALIZATION_WORKBOOK, "TOWER_LOCALIZATION_WORKBOOK")
+        if from_env:
+            print(f"使用工作簿: {workbook}")
+        content, count = export_csv(workbook, args.candidate)
         payload = content.encode("utf-8")
         matches = args.output.is_file() and args.output.read_bytes() == payload
         if args.check:

@@ -15,10 +15,10 @@ position = Vector2(640, 205)
 position = Vector2(310, 383)
 
 [node name="StarterSword" type="Marker2D" parent="."]
-position = Vector2(485, 225)
+position = Vector2(540, 213)
 
 [node name="StarterStaff" type="Marker2D" parent="."]
-position = Vector2(800, 225)
+position = Vector2(740, 213)
 
 [node name="Mushroom" type="Marker2D" parent="."]
 position = Vector2(240, 446)
